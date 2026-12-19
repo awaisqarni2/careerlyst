@@ -3,7 +3,15 @@
 Version 2.2: mobile outside-tap dismissal, automatic refresh after profile changes, broader live feed coverage, improved role matching and clearly labelled related matches. No fabricated vacancies. The free Render demo uses temporary SQLite; PostgreSQL is recommended for permanent accounts.
 A profile-first AI career platform. React + Tailwind CSS, Django with session authentication, PostgreSQL for production (SQLite for local development). This React/Django codebase is independent of the earlier Sites preview. It includes improved job metadata, readable job details and original application links.
 
-**Live demo:** https://carrerlyst.onrender.com/ (free Render SQLite, temporary data). The free PostgreSQL alternative is `render.postgres.free.yaml`. For permanent production data use PostgreSQL.
+**Live demo:** https://carrerlyst.onrender.com/ (free Render SQLite, temporary data). For permanent free PostgreSQL, connect a Neon database via `DATABASE_URL` (see [docs/Deployment_Guide.pdf](docs/Deployment_Guide.pdf)); a Render-managed free PostgreSQL Blueprint is also included in `render.postgres.free.yaml`.
+
+## Documentation
+
+All project documentation is located in the `docs/` directory:
+
+- **Product Requirements Document (PRD):** [docs/PRD.md](docs/PRD.md)
+- **Render + Neon PostgreSQL Deployment Guide:** [docs/Deployment_Guide.pdf](docs/Deployment_Guide.pdf)
+- **Hackathon / Project Presentation:** [docs/Presentation.pptx](docs/Presentation.pptx)
 
 ## Version 2.3 — job lifecycle and CV import
 
@@ -52,6 +60,7 @@ Carrerlyst_v2/
     vite.config.js
   backend/
     manage.py
+    requirements.txt
     config/                   Django configuration, URL routing, WSGI
     careers/
       models.py               profiles, jobs, resumes, caches, integrations
@@ -67,11 +76,18 @@ Carrerlyst_v2/
       management/commands/
         seed_integrations.py
         refresh_jobs.py
+        bootstrap_admin.py
       tests.py                Django integration tests
+  docs/
+    PRD.md                     product requirements document
+    Deployment_Guide.pdf       Render + Neon PostgreSQL deployment guide
+    Presentation.pptx          project presentation deck
   tests/test_core.py           pure Python service tests
-  render.yaml                  web, PostgreSQL and daily cron
+  render.yaml                  free Render web service blueprint
+  render.postgres.free.yaml    free Render web + 30-day PostgreSQL blueprint
+  render.production.yaml       paid Render web, PostgreSQL and daily cron
+  neon.ts                      Neon project configuration
   build.sh
-  requirements.txt
   .env.example
 ```
 
@@ -82,7 +98,7 @@ Use Python 3.12 and Node 22+. The web UI and backend run together in production.
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
-python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
 cp .env.example .env       # Windows: copy .env.example .env
 cd backend
 python manage.py migrate
@@ -140,7 +156,7 @@ References: https://jobicy.com/jobs-rss-feed ; https://www.arbeitnow.com/blog/jo
 
 ## Render deployment
 
-This repository provides a free testing Blueprint (`render.yaml`) and a separate paid production example (`render.production.yaml`).
+This repository provides a free Blueprint (`render.yaml`), a free Render Postgres Blueprint (`render.postgres.free.yaml`), and a paid production example (`render.production.yaml`). For a full step-by-step walkthrough using **Render Free Web Service + Neon Free PostgreSQL**, see [docs/Deployment_Guide.pdf](docs/Deployment_Guide.pdf).
 
 1. In Render, select **New → Blueprint**, connect this repository, and review the resources before deploying.
 2. The default free Blueprint provisions a Python web service and PostgreSQL. Free service limits, inactivity, database expiration and quotas apply. No paid cron is included; refresh manually after profile completion or using Refresh jobs.
