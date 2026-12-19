@@ -17,7 +17,6 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {jobDescription} from '../jobFacts';
@@ -91,8 +90,8 @@ function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
             onClick={() => onSave(job)}
           >
             <Heart
-              size={20}
-              strokeWidth={1.9}
+              size={18}
+              strokeWidth={1.5}
               fill={job.saved ? 'currentColor' : 'none'}
             />
           </button>
@@ -138,12 +137,12 @@ function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
         <strong className="company-name">{job.company || 'Employer'}</strong>
         <div className="job-meta">
           <span>
-            <MapPin size={14} strokeWidth={1.9} />
+            <MapPin size={14} strokeWidth={1.5} />
             {job.location || 'Location unconfirmed'}
           </span>
           {postedLabel && (
             <span>
-              <Clock size={14} strokeWidth={1.9} />
+              <Clock size={14} strokeWidth={1.5} />
               {postedLabel}
             </span>
           )}
@@ -159,7 +158,7 @@ function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
               className="tailor-link"
               onClick={() => onBuild(job)}
             >
-              <FileText size={15} />
+              <FileText size={14} strokeWidth={1.5} />
               Tailor CV
             </button>
           )}
@@ -170,7 +169,7 @@ function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
             rel="noopener noreferrer"
           >
             Apply now
-            <ArrowUpRight size={15} />
+            <ArrowUpRight size={14} strokeWidth={1.5} />
           </a>
         </div>
       </div>
@@ -648,22 +647,22 @@ function Jobs({
         }}
       >
         <div className="search-field">
-          <Search size={19} strokeWidth={1.9} />
+          <Search size={16} strokeWidth={1.5} />
           <input
-            aria-label="Target role, job, skill, or company"
+            aria-label="Role, skill, or company"
             value={q}
             onChange={e => {
               Q(e.target.value);
               P(1);
             }}
-            placeholder="Target role, job, skill, or company..."
+            placeholder="Role, skill, or company"
           />
         </div>
         <span className="search-divider" aria-hidden="true" />
         <div className="search-location">
-          <MapPin size={19} strokeWidth={1.9} />
+          <MapPin size={16} strokeWidth={1.5} />
           <input
-            aria-label="Country"
+            aria-label="Location"
             value={country}
             onChange={e => {
               setCountry(e.target.value);
@@ -671,28 +670,28 @@ function Jobs({
             }}
             placeholder={
               !browsing && nearLabel
-                ? `Near ${nearLabel} & Remote`
+                ? `Near ${nearLabel} & remote`
                 : !browsing
-                  ? 'Near Pakistan & Remote'
-                  : 'City or country (e.g. Lahore, Karachi, Pakistan)'
+                  ? 'Near Pakistan & remote'
+                  : 'City or country'
             }
           />
           {country && (
             <button
               type="button"
               className="search-clear"
-              aria-label="Clear country filter"
+              aria-label="Clear location filter"
               onClick={() => {
                 setCountry('');
                 P(1);
               }}
             >
-              <X size={15} />
+              <X size={14} strokeWidth={1.5} />
             </button>
           )}
         </div>
         <Button type="submit" className="search-submit">
-          Find
+          Search
         </Button>
       </form>
 
@@ -704,8 +703,8 @@ function Jobs({
           aria-controls="jobs-filter-drawer"
           onClick={openFilterDrawer}
         >
-          <SlidersHorizontal size={15} />
-          <span>Apply Filters</span>
+          <SlidersHorizontal size={14} strokeWidth={1.5} />
+          <span>Filters</span>
           {activeFilterCount > 0 && (
             <span className="filter-count-badge">{activeFilterCount}</span>
           )}
@@ -718,8 +717,8 @@ function Jobs({
             aria-pressed={!browsing}
             onClick={toggleJobsForMe}
           >
-            <Sparkles size={15} />
-            <span>Jobs For Me</span>
+            <Compass size={14} strokeWidth={1.5} />
+            <span>Jobs for me</span>
           </button>
         )}
 
@@ -1014,11 +1013,11 @@ function Jobs({
                 <strong>
                   {guest
                     ? 'Sign in for personalized match scores'
-                    : 'Unlock personalized match scores'}
+                    : 'Personalize your match scores'}
                 </strong>
                 <span>
-                  Add your target role and skills so Carrerlyst ranks the best
-                  vacancies first.
+                  Add your target role and skills so Carrerlyst ranks relevant
+                  vacancies first
                 </span>
               </div>
               <Button
@@ -1027,13 +1026,13 @@ function Jobs({
                 onClick={() => change('profile')}
               >
                 {guest ? 'Sign in' : 'Complete profile'}
-                <ArrowUpRight size={15} />
+                <ArrowUpRight size={14} strokeWidth={1.5} />
               </Button>
             </div>
           )}
 
           <div className="feed-label">
-            <span>{saved ? 'Saved vacancies' : 'Search Results'}</span>
+            <span>{saved ? 'Saved vacancies' : 'Search results'}</span>
           </div>
 
           {results.match_scope === 'related' && (
@@ -1119,22 +1118,22 @@ function Jobs({
             <section className="promo-card">
               <div className="promo-art">
                 <div className="promo-badge">
-                  <Layers3 size={14} />
-                  Carrerlyst Studio
+                  <Layers3 size={14} strokeWidth={1.5} />
+                  Resume studio
                 </div>
                 <div className="promo-sheet">
-                  <FileText size={22} />
+                  <FileText size={18} strokeWidth={1.5} />
                   <div>
-                    <strong>ATS-Ready CV</strong>
+                    <strong>ATS-ready CV</strong>
                     <span>Tailored to each role</span>
                   </div>
                 </div>
               </div>
               <div className="promo-body">
-                <h3>Tailor your resume in seconds</h3>
+                <h3>Tailor your resume per role</h3>
                 <p>
-                  Match your real experience to any vacancy’s exact skills, then
-                  export a clean designer PDF.
+                  Align your real experience to a vacancy’s requirements and
+                  export a clean PDF.
                 </p>
                 <Button
                   className="w-full"
@@ -1143,24 +1142,19 @@ function Jobs({
                   {guest
                     ? 'Sign in to start'
                     : ready
-                      ? 'Open Resume Studio'
+                      ? 'Open resume studio'
                       : 'Complete my profile'}
-                  <ArrowUpRight size={16} />
+                  <ArrowUpRight size={16} strokeWidth={1.5} />
                 </Button>
               </div>
             </section>
 
             <section className="rail-stats">
               <div className="rail-stat">
-                <div className="stat-icon teal">
-                  <Compass size={19} />
-                </div>
-                <div>
-                  <strong>{results.total}</strong>
-                  <small>
-                    {browsing ? 'Active vacancies' : 'Matched to you'}
-                  </small>
-                </div>
+                <small>
+                  {browsing ? 'Active vacancies' : 'Matched to you'}
+                </small>
+                <strong>{results.total}</strong>
               </div>
               {!hideSources && (
                 <button
@@ -1168,13 +1162,8 @@ function Jobs({
                   className="rail-stat clickable"
                   onClick={() => change('sources')}
                 >
-                  <div className="stat-icon violet">
-                    <Database size={19} />
-                  </div>
-                  <div>
-                    <strong>{sourceData?.sources?.length || 0}</strong>
-                    <small>Live job sources</small>
-                  </div>
+                  <small>Live job sources</small>
+                  <strong>{sourceData?.sources?.length || 0}</strong>
                 </button>
               )}
               <button
@@ -1182,13 +1171,8 @@ function Jobs({
                 className="rail-stat clickable"
                 onClick={() => change('profile')}
               >
-                <div className="stat-icon orange">
-                  <ShieldCheck size={19} />
-                </div>
-                <div>
-                  <strong>{ready ? 'Ready' : 'Incomplete'}</strong>
-                  <small>Matching profile</small>
-                </div>
+                <small>Matching profile</small>
+                <strong>{ready ? 'Ready' : 'Incomplete'}</strong>
               </button>
             </section>
           </aside>

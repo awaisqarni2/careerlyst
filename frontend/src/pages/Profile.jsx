@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Check, FileText, Sparkles, Upload, UserRound, X} from 'lucide-react';
+import {Check, FileText, Upload, UserRound, X} from 'lucide-react';
 import {api, photoFile} from '../api';
 import {Button, PageHeader, profileGroups} from '../components/ui';
 
@@ -68,7 +68,7 @@ function Profile({profile, setProfile, notify, change}) {
     <>
       <PageHeader
         title={!profile.role || !profile.skills ? 'Complete your profile' : 'My profile'}
-        subtitle="Your real experience, education and preferences power job matching and resume creation."
+        subtitle="Your experience, education, and preferences power job matching and resume drafting"
       />
       <form onSubmit={submit} className="profile-form">
         <section className="panel">
@@ -79,7 +79,7 @@ function Profile({profile, setProfile, notify, change}) {
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <label className="btn secondary cursor-pointer">
-              <Upload size={16} /> Choose CV
+              <Upload size={16} strokeWidth={1.5} /> Choose CV
               <input
                 type="file"
                 hidden
@@ -97,12 +97,12 @@ function Profile({profile, setProfile, notify, change}) {
                 title="Clear selected file"
                 onClick={() => F(null)}
               >
-                <X size={15} />
+                <X size={16} strokeWidth={1.5} />
               </button>
             )}
             <Button disabled={!file || importing} onClick={loadCV}>
-              <Sparkles size={15} />
-              {importing ? 'Extracting with AI…' : 'Auto-fill profile'}
+              <FileText size={16} strokeWidth={1.5} />
+              {importing ? 'Extracting…' : 'Auto-fill profile'}
             </Button>
           </div>
           <label className="check mt-3">
@@ -214,15 +214,15 @@ function Profile({profile, setProfile, notify, change}) {
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save profile'}
-            <Check size={17} />
+            <Check size={16} strokeWidth={1.5} />
           </Button>
           <Button
             secondary
             disabled={busy}
             onClick={() => saveProfile('studio')}
           >
-            <FileText size={16} />
-            Save & open Resume Studio
+            <FileText size={16} strokeWidth={1.5} />
+            Save &amp; open resume studio
           </Button>
         </div>
       </form>

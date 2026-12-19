@@ -12,7 +12,6 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -748,25 +747,25 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
     <div className="studio-page">
       <PageHeader
         title="Resume studio"
-        subtitle="Build, tailor, verify, and export a clean ATS-ready designer resume from your real experience."
+        subtitle="Tailor, review, and export an ATS-ready resume from your profile"
       />
 
       <section className="panel">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2>Top 5 professional resume formats</h2>
+            <h2>Resume formats</h2>
             <p>
               {target
-                ? `Auto-customizing for ${target.title} at ${target.company || 'Employer'} — only relevant skills included.`
+                ? `Tailoring for ${target.title} at ${target.company || 'Employer'} with job-relevant skills.`
                 : hasCustomJob
-                  ? `Auto-customizing for ${customJob.title || 'your pasted job posting'} — only relevant skills included.`
-                  : 'Pick a recruiter-tested format. Every tailored resume keeps only job-relevant skills to maximize interview callbacks.'}
+                  ? `Tailoring for ${customJob.title || 'your pasted job posting'} with job-relevant skills.`
+                  : 'Choose a format. Tailored resumes keep only skills relevant to the target role.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {target && onClearTarget ? (
               <Button secondary className="compact" onClick={onClearTarget}>
-                <X size={14} />
+                <X size={14} strokeWidth={1.5} />
                 Switch to general resume
               </Button>
             ) : (
@@ -775,12 +774,12 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
                 className="compact"
                 onClick={() => setShowCustomJob(s => !s)}
               >
-                <Sparkles size={14} />
-                {showCustomJob ? 'Hide pasted job' : 'Paste any job posting'}
+                <FileText size={14} strokeWidth={1.5} />
+                {showCustomJob ? 'Hide pasted job' : 'Paste job posting'}
               </Button>
             )}
-            <Pill color={profile.consent ? 'green' : 'neutral'} icon={Sparkles}>
-              {profile.consent ? 'AI enabled' : 'Smart profile mode'}
+            <Pill color={profile.consent ? 'green' : 'neutral'}>
+              {profile.consent ? 'AI enabled' : 'Profile mode'}
             </Pill>
           </div>
         </div>
@@ -830,11 +829,11 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
             AI-assisted auto-customization
           </label>
           <Button disabled={busy} onClick={create}>
-            <Sparkles size={17} />
+            <FileText size={16} strokeWidth={1.5} />
             {busy
-              ? 'Customizing resume…'
+              ? 'Generating resume…'
               : target || hasCustomJob
-                ? 'Generate auto-customized resume'
+                ? 'Generate tailored resume'
                 : 'Generate resume'}
           </Button>
           {!profile.consent && (
@@ -896,7 +895,7 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
                     <ShieldCheck size={17} />
                     <strong>Resume readiness</strong>
                   </div>
-                  <span className="readiness-score">{analysis.score}%</span>
+                  <span className="readiness-score mono">{analysis.score}%</span>
                 </div>
                 <div className="match-meter">
                   <span style={{width: `${analysis.score}%`}} />
@@ -986,8 +985,8 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
 
             <div className="prompt-box">
               <div className="flex gap-2 items-center">
-                <Sparkles size={19} />
-                <h3>AI design & writing assistant</h3>
+                <Layers3 size={16} strokeWidth={1.5} />
+                <h3>Writing &amp; layout assistant</h3>
               </div>
               <p>
                 Ask for sharper bullets, a tailored summary, layout tweaks, or attach a
@@ -1056,12 +1055,12 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
                 onClick={revise}
                 className="w-full mt-3"
               >
-                <Sparkles size={16} />
+                <RefreshCw size={16} strokeWidth={1.5} className={busy ? 'spin' : ''} />
                 {busy
-                  ? 'Applying AI changes…'
+                  ? 'Applying changes…'
                   : !profile.consent
                     ? 'Enable AI consent in Profile first'
-                    : 'Apply AI changes'}
+                    : 'Apply changes'}
               </Button>
             </div>
 

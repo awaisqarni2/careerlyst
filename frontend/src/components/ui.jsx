@@ -132,7 +132,7 @@ export function Button({
 export function Pill({children, color = 'neutral', icon: Icon}) {
   return (
     <span className={'pill ' + color}>
-      {Icon && <Icon size={13} strokeWidth={2.1} />}
+      {Icon && <Icon size={14} strokeWidth={1.5} />}
       {children}
     </span>
   );
@@ -142,7 +142,7 @@ export function Empty({icon: Icon = BriefcaseBusiness, title, text, action}) {
   return (
     <div className="empty">
       <div className="empty-icon">
-        <Icon size={26} strokeWidth={1.75} />
+        <Icon size={20} strokeWidth={1.5} />
       </div>
       <h3>{title}</h3>
       <p>{text}</p>

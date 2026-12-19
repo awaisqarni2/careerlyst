@@ -127,7 +127,7 @@ function App() {
       !justSaved &&
       (!profile.name || !profile.role || !profile.skills)
     ) {
-      notify('Complete your profile to unlock Resume Studio.');
+      notify('Complete your profile to open Resume studio');
       G('profile');
       M(false);
       return;
@@ -173,7 +173,7 @@ function App() {
     return (
       <div className="boot">
         <div className="brand-icon">
-          <Layers3 size={24} />
+          <Layers3 size={18} strokeWidth={1.5} />
         </div>
         <h2>Carrerlyst</h2>
         <RefreshCw className="spin" size={20} />
@@ -191,7 +191,7 @@ function App() {
         <aside className="sidebar">
           <div className="brand">
             <div className="brand-icon">
-              <Layers3 size={20} />
+              <Layers3 size={16} strokeWidth={1.5} />
             </div>
             Carrerlyst<span>.</span>
           </div>
@@ -203,14 +203,14 @@ function App() {
             <div className="avatar">G</div>
             <div className="sidebar-profile-meta">
               <strong>Guest</strong>
-              <span>Sign in / Create account</span>
+              <span>Sign in or register</span>
             </div>
-            <MoreHorizontal size={18} className="sidebar-profile-more" />
+            <MoreHorizontal size={16} strokeWidth={1.5} className="sidebar-profile-more" />
           </button>
           <hr className="sidebar-divider" />
           <nav>
             <button type="button" className="active">
-              <Layers3 size={19} strokeWidth={1.85} />
+              <Layers3 size={16} strokeWidth={1.5} />
               Job search
             </button>
           </nav>
@@ -260,7 +260,7 @@ function App() {
       <aside id="workspace-sidebar" className={'sidebar ' + (menu ? 'open' : '')}>
         <div className="brand">
           <div className="brand-icon">
-            <Layers3 size={20} />
+            <Layers3 size={16} strokeWidth={1.5} />
           </div>
           Carrerlyst<span>.</span>
           <button
@@ -269,7 +269,7 @@ function App() {
             aria-label="Close navigation"
             onClick={() => M(false)}
           >
-            <X size={19} />
+            <X size={16} strokeWidth={1.5} />
           </button>
         </div>
 
@@ -292,7 +292,7 @@ function App() {
               {!profileComplete && <em className="profile-dot" title="Complete your profile" />}
             </span>
           </div>
-          <MoreHorizontal size={18} className="sidebar-profile-more" />
+          <MoreHorizontal size={16} strokeWidth={1.5} className="sidebar-profile-more" />
         </button>
 
         <hr className="sidebar-divider" />
@@ -305,7 +305,7 @@ function App() {
               onClick={() => change(k)}
               className={page === k ? 'active' : ''}
             >
-              <Icon size={19} strokeWidth={1.85} />
+              <Icon size={16} strokeWidth={1.5} />
               <span>{label}</span>
             </button>
           ))}
@@ -336,7 +336,7 @@ function App() {
               target="_blank"
               rel="noreferrer"
             >
-              <Settings2 size={18} strokeWidth={1.85} />
+              <Settings2 size={16} strokeWidth={1.5} />
               <span>Admin center</span>
             </a>
           )}
@@ -351,7 +351,7 @@ function App() {
               U(false);
             }}
           >
-            <LogOut size={18} strokeWidth={1.85} />
+            <LogOut size={16} strokeWidth={1.5} />
             <span>Sign out</span>
           </button>
 
@@ -369,11 +369,11 @@ function App() {
             aria-expanded={menu}
             onClick={() => M(!menu)}
           >
-            <Menu size={20} />
+            <Menu size={18} strokeWidth={1.5} />
           </button>
           <div className="brand mobile-brand">
             <div className="brand-icon">
-              <Layers3 size={17} />
+              <Layers3 size={16} strokeWidth={1.5} />
             </div>
             Carrerlyst<span>.</span>
           </div>

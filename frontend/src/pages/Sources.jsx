@@ -115,67 +115,49 @@ function Sources({data, admin, hideSources, onToggleHideSources, refresh, notify
     <div className="stats-page">
       <PageHeader
         title="Career stats & hiring insights"
-        subtitle="See where hiring is strongest right now and explore future career opportunities."
+        subtitle="Hiring volume, top skills, and active employers across live listings"
         action={
           <Button secondary disabled={loading} onClick={handleRefresh}>
-            <RefreshCw size={16} className={loading ? 'spin' : ''} />
+            <RefreshCw size={16} strokeWidth={1.5} className={loading ? 'spin' : ''} />
             Refresh stats
           </Button>
         }
       />
 
       <div className="ai-disclaimer" role="note">
-        <AlertTriangle size={16} strokeWidth={2} />
+        <AlertTriangle size={16} strokeWidth={1.5} />
         <div>
-          <strong>Heads up:</strong>{' '}
+          <strong>Note:</strong>{' '}
           <span>
             {stats?.ai_disclaimer ||
-              'These stats and forecasts are estimates from current job listings, so double-check details before making career decisions.'}
+              'These stats and forecasts are estimates from current job listings. Verify details before making career decisions.'}
           </span>
         </div>
       </div>
 
       <section className="stats-kpi-grid">
         <div className="stats-kpi-card">
-          <div className="stat-icon teal">
-            <BriefcaseBusiness size={19} />
-          </div>
-          <div>
-            <strong>{totalJobs}</strong>
-            <small>Active listings analyzed</small>
-          </div>
+          <small>Active listings analyzed</small>
+          <strong>{totalJobs}</strong>
         </div>
         <div className="stats-kpi-card">
-          <div className="stat-icon violet">
-            <TrendingUp size={19} />
-          </div>
-          <div>
-            <strong>{topCategory ? topCategory.name : 'Updating…'}</strong>
-            <small>
-              {topCategory
-                ? `${topCategory.share}% of active openings`
-                : 'Top hiring field right now'}
-            </small>
-          </div>
+          <small>
+            {topCategory
+              ? `${topCategory.share}% of active openings`
+              : 'Top hiring field'}
+          </small>
+          <strong className="kpi-text">
+            {topCategory ? topCategory.name : 'Updating…'}
+          </strong>
         </div>
         <div className="stats-kpi-card">
-          <div className="stat-icon orange">
-            <Globe2 size={19} />
-          </div>
-          <div>
-            <strong>{remoteMode ? `${remoteMode.share}%` : '—'}</strong>
-            <small>Remote-friendly roles</small>
-          </div>
+          <small>Remote-friendly roles</small>
+          <strong>{remoteMode ? `${remoteMode.share}%` : '—'}</strong>
         </div>
         {!sourcesHidden && (
           <div className="stats-kpi-card">
-            <div className="stat-icon teal">
-              <Database size={19} />
-            </div>
-            <div>
-              <strong>{activeSourceCount}</strong>
-              <small>Connected job feeds</small>
-            </div>
+            <small>Connected job feeds</small>
+            <strong>{activeSourceCount}</strong>
           </div>
         )}
       </section>
@@ -456,16 +438,13 @@ function Sources({data, admin, hideSources, onToggleHideSources, refresh, notify
                     const status = data?.last_run?.find(x => x.source === s.name);
                     return (
                       <div className="source-card" key={s.name}>
-                        <div className="flex justify-between items-center">
-                          <div className="stat-icon teal">
-                            <Globe2 size={18} />
-                          </div>
+                        <div className="flex justify-between items-center gap-2">
+                          <h3 style={{margin: 0}}>{s.name}</h3>
                           <Pill color="green">
                             {status?.status || 'Configured'}
                           </Pill>
                         </div>
-                        <h3>{s.name}</h3>
-                        <p>
+                        <p className="small-muted" style={{marginTop: 8}}>
                           {status
                             ? `${status.count || s.active_jobs || 0} listings · ${
                                 status.time

@@ -1,8 +1,144 @@
-import React,{useEffect,useMemo,useState} from 'react';
-import {ArrowUpRight,BriefcaseBusiness,Bookmark,Check,ChevronLeft,ChevronRight,Compass,Database,FileText,Globe2,LayoutDashboard,LogOut,Menu,RefreshCw,Search,Settings2,Sparkles,UserRound,Upload,Download,MapPin,Clock,ShieldCheck,Layers3,X,Plus,PanelLeft,SlidersHorizontal,ExternalLink,AlertCircle} from 'lucide-react';
-import {api,photoFile} from '../api';
-import {Button,Pill,Empty,PageHeader,styles,sections,profileGroups} from '../components/ui';
+import React, {useState} from 'react';
+import {ArrowUpRight, Compass, Layers3} from 'lucide-react';
+import {api} from '../api';
+import {Button} from '../components/ui';
 import {ThemeToggleButton} from '../theme';
-function Auth({onDone,onBrowse}){const [reg,setReg]=useState(false),[data,setData]=useState({email:'',password:'',name:''}),[error,setError]=useState(''),[busy,B]=useState(false);async function submit(e){e.preventDefault();B(true);setError('');try{await api(reg?'register/':'login/',{method:'POST',data});onDone()}catch(e){setError(e.message)}finally{B(false)}}return <main className="auth-page"><section className="auth-visual"><div className="brand"><div className="brand-icon"><Layers3/></div>Carrerlyst<span>.</span></div><div className="auth-copy"><div className="eyebrow">CAREERS WITH DIRECTION</div><h1>Make your next move <em>your best.</em></h1><p>Find relevant opportunities across the web. Turn your real experience into a resume that opens doors.</p><div className="auth-detail"><div><Compass/> Real job sources</div><div><Sparkles/> AI resume studio</div><div><ShieldCheck/> Private profile</div></div></div><div className="orbit a"/><div className="orbit b"/><div className="orb"/></section><section className="auth-form"><ThemeToggleButton className="auth-theme-toggle"/><div><span className="eyebrow">YOUR CAREER SPACE</span><h2>{reg?'Create your account':'Welcome back'}</h2><p>{reg?'Start building your next chapter.':'Sign in to see opportunities matched to you.'}</p><form onSubmit={submit}>{reg&&<label>Full name<input required value={data.name} onChange={e=>setData({...data,name:e.target.value})}/></label>}<label>Email<input required type="email" value={data.email} onChange={e=>setData({...data,email:e.target.value})}/></label><label>Password<input required minLength={reg?8:undefined} type="password" value={data.password} onChange={e=>setData({...data,password:e.target.value})}/></label>{error&&<div className="notice error">{error}</div>}<Button type="submit" disabled={busy} className="w-full">{busy?'Please wait…':reg?'Create account':'Sign in'} <ArrowUpRight size={17}/></Button></form><Button secondary className="w-full" onClick={onBrowse}><Compass size={17}/> Browse jobs without an account</Button><p className="text-center">{reg?'Already registered?':'New to Carrerlyst?'} <button type="button" className="link" onClick={()=>setReg(!reg)}>{reg?'Sign in':'Create account'}</button></p></div></section></main>}
+
+function Auth({onDone, onBrowse}) {
+  const [reg, setReg] = useState(false);
+  const [data, setData] = useState({email: '', password: '', name: ''});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api(reg ? 'register/' : 'login/', {method: 'POST', data});
+      onDone();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-visual">
+        <div className="brand">
+          <div className="brand-icon">
+            <Layers3 size={16} strokeWidth={1.5} />
+          </div>
+          Carrerlyst<span>.</span>
+        </div>
+
+        <div className="auth-copy">
+          <span className="eyebrow">Job search &amp; resume studio</span>
+          <h1>Live roles matched to your experience</h1>
+          <p>
+            Search verified openings across connected job boards, see how your
+            skills line up, and tailor an ATS-ready resume for each role.
+          </p>
+        </div>
+
+        <div className="auth-preview" aria-hidden="true">
+          <div className="auth-preview-card">
+            <div className="auth-preview-head">
+              <span className="auth-preview-tag">92% match</span>
+              <span className="auth-preview-meta">Remote · 4h ago</span>
+            </div>
+            <strong>Backend Software Engineer</strong>
+            <small>Northstar Systems · Lahore / Remote</small>
+            <div className="auth-preview-skills">
+              <span>Python</span>
+              <span>PostgreSQL</span>
+              <span>REST API</span>
+            </div>
+          </div>
+
+          <div className="auth-preview-card">
+            <div className="auth-preview-head">
+              <span className="auth-preview-tag">94% ATS ready</span>
+              <span className="auth-preview-meta">Classic ATS</span>
+            </div>
+            <strong>Tailored CV draft</strong>
+            <small>8 relevant skills kept, impact bullets aligned to posting</small>
+            <div className="auth-preview-bar">
+              <span style={{width: '94%'}} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="auth-form">
+        <ThemeToggleButton className="auth-theme-toggle" />
+        <div>
+          <span className="eyebrow">{reg ? 'New account' : 'Account'}</span>
+          <h2>{reg ? 'Create your account' : 'Sign in to Carrerlyst'}</h2>
+          <p>
+            {reg
+              ? 'Save your profile, track favorites, and tailor resumes'
+              : 'Continue to your matched vacancies and resume studio'}
+          </p>
+
+          <form onSubmit={submit}>
+            {reg && (
+              <label>
+                Full name
+                <input
+                  required
+                  value={data.name}
+                  onChange={e => setData({...data, name: e.target.value})}
+                />
+              </label>
+            )}
+            <label>
+              Email
+              <input
+                required
+                type="email"
+                value={data.email}
+                onChange={e => setData({...data, email: e.target.value})}
+              />
+            </label>
+            <label>
+              Password
+              <input
+                required
+                minLength={reg ? 8 : undefined}
+                type="password"
+                value={data.password}
+                onChange={e => setData({...data, password: e.target.value})}
+              />
+            </label>
+            {error && <div className="notice error">{error}</div>}
+            <Button type="submit" disabled={busy} className="w-full">
+              {busy ? 'Please wait…' : reg ? 'Create account' : 'Sign in'}
+              <ArrowUpRight size={16} strokeWidth={1.5} />
+            </Button>
+          </form>
+
+          <Button secondary className="w-full" onClick={onBrowse}>
+            <Compass size={16} strokeWidth={1.5} />
+            Browse jobs without an account
+          </Button>
+
+          <p className="text-center">
+            {reg ? 'Already registered?' : 'New to Carrerlyst?'}{' '}
+            <button
+              type="button"
+              className="link"
+              onClick={() => setReg(!reg)}
+            >
+              {reg ? 'Sign in' : 'Create account'}
+            </button>
+          </p>
+        </div>
+      </section>
+    </main>
+  );
+}
 
 export default Auth;

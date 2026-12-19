@@ -29,7 +29,7 @@ function applyThemeToDocument(resolved) {
   root.classList.toggle('dark', resolved === 'dark');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#18191b' : '#2f7554');
+    meta.setAttribute('content', resolved === 'dark' ? '#141415' : '#f7f6f2');
   }
 }
 
@@ -89,7 +89,7 @@ export function ThemeSwitcher() {
             title={`Use ${label.toLowerCase()} theme`}
             onClick={() => setMode(key)}
           >
-            <Icon size={14} strokeWidth={2} />
+            <Icon size={16} strokeWidth={1.5} />
             <span>{label}</span>
           </button>
         );
@@ -109,7 +109,7 @@ export function ThemeToggleButton({className = ''}) {
       title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       onClick={toggle}
     >
-      {isDark ? <Sun size={18} strokeWidth={1.9} /> : <Moon size={18} strokeWidth={1.9} />}
+      {isDark ? <Sun size={16} strokeWidth={1.5} /> : <Moon size={16} strokeWidth={1.5} />}
     </button>
   );
 }
