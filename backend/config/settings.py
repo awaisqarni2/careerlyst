@@ -22,6 +22,9 @@ WSGI_APPLICATION="config.wsgi.application"
 DATABASES={"default":dj_database_url.config(default=f"sqlite:///{BASE_DIR/'db.sqlite3'}",conn_max_age=60,conn_health_checks=True)}
 if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
     DATABASES["default"]["OPTIONS"]={"timeout":30,"transaction_mode":"IMMEDIATE"}
+elif "postgresql" in DATABASES["default"]["ENGINE"]:
+    # Required for Neon PgBouncer (-pooler) transaction pooling mode
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"]=True
 AUTH_PASSWORD_VALIDATORS=[{"NAME":"django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},{"NAME":"django.contrib.auth.password_validation.MinimumLengthValidator"},{"NAME":"django.contrib.auth.password_validation.CommonPasswordValidator"},{"NAME":"django.contrib.auth.password_validation.NumericPasswordValidator"}]
 LANGUAGE_CODE="en-us"; TIME_ZONE="UTC"; USE_I18N=True; USE_TZ=True
 STATIC_URL="/static/"; STATIC_ROOT=BASE_DIR/"staticfiles"

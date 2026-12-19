@@ -60,11 +60,8 @@ function relativeTime(iso) {
   return months === 1 ? '1 month ago' : `${months} months ago`;
 }
 
-function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
+function JobCard({job, onSave, onOpen, guest}) {
   const isNew = job.posted && Date.now() - Date.parse(job.posted) < 48 * 3600000;
-  const sourceLabel = hideSources
-    ? ''
-    : job.sources?.filter(s => s !== 'JSearch').join(' · ') || job.source || '';
   const postedLabel = relativeTime(job.posted);
 
   return (
@@ -146,31 +143,6 @@ function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
               {postedLabel}
             </span>
           )}
-        </div>
-      </div>
-
-      <div className="job-footer">
-        <span className="small-muted">{sourceLabel}</span>
-        <div className="job-actions">
-          {!job.discovery && (
-            <button
-              type="button"
-              className="tailor-link"
-              onClick={() => onBuild(job)}
-            >
-              <FileText size={14} strokeWidth={1.5} />
-              Tailor CV
-            </button>
-          )}
-          <a
-            className="btn secondary compact"
-            href={job.applyUrl || job.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Apply now
-            <ArrowUpRight size={14} strokeWidth={1.5} />
-          </a>
         </div>
       </div>
     </article>
@@ -1064,9 +1036,7 @@ function Jobs({
                   job={j}
                   onSave={save}
                   onOpen={open}
-                  onBuild={onBuild}
                   guest={guest}
-                  hideSources={hideSources}
                 />
               ))}
             </div>

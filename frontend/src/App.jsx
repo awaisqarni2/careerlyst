@@ -44,7 +44,7 @@ function App() {
       S(s.user);
       setHideSources(Boolean(s.hide_source_data));
       if (s.user) {
-        const p = await api('profile/');
+        const p = s.profile ?? (await api('profile/'));
         P(p);
         G(
           /^#job\//.test(location.hash) ||
@@ -53,11 +53,8 @@ function App() {
             : 'profile',
         );
         U(false);
-        const src = await api('sources/');
-        D(src);
-        if (typeof src?.hide_source_data === 'boolean') {
-          setHideSources(src.hide_source_data);
-        }
+        // Load source status in the background so it never blocks the boot loader
+        sourceRefresh();
       }
     } catch (e) {
       notify(e.message, 'error');

@@ -8,9 +8,9 @@ from django.http import JsonResponse,HttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
-from django.db import IntegrityError,DatabaseError,transaction
-from django.db.models import Q
-from django.db.models.functions import Coalesce
+from django.db import IntegrityError,DatabaseError,transaction,connection
+from django.db.models import Q,Count,Max,Func,IntegerField
+from django.db.models.functions import Coalesce,Left
 import logging
 logger=logging.getLogger(__name__)
 from django.shortcuts import get_object_or_404
@@ -43,7 +43,28 @@ def reserve_ai(user):
         if count>=limit: raise ValueError("Daily AI request limit reached. You can still edit and download manually.")
         AIUsage.objects.create(user=user)
 def get_profile(user): return Profile.objects.get_or_create(user=user)[0]
-def sources_hidden(): return bool(SiteSettings.load().hide_source_data)
+SITE_SETTINGS_CACHE_KEY="site-settings-hide-sources-v1"
+def sources_hidden():
+    cached=cache.get(SITE_SETTINGS_CACHE_KEY)
+    if cached is not None: return cached
+    val=bool(SiteSettings.load().hide_source_data)
+    cache.set(SITE_SETTINGS_CACHE_KEY,val,60)
+    return val
+def _cached_active_jobs(now,include_discoveries=False):
+    base_qs=Job.objects.filter(active_filter(now))
+    if not include_discoveries: base_qs=base_qs.filter(discovery=False)
+    sig=base_qs.aggregate(c=Count("id"),m=Max("id"),ls=Max("last_seen"))
+    total=sig["c"] or 0
+    if total==0: return [],False
+    ls_key=sig["ls"].strftime("%Y%m%d%H%M%S%f") if sig["ls"] else "none"
+    ck=f"active-jobs-v2:{1 if include_discoveries else 0}:{total}:{sig['m']}:{ls_key}"
+    rows=cache.get(ck)
+    if rows is None:
+        rows=list(base_qs.defer("description","fingerprint").annotate(_short_desc=Left("description",600)))
+        for j in rows:
+            j.description=j._short_desc or ""
+        cache.set(ck,rows,600)
+    return rows,True
 def job_data(j,hide_sources=False):
     excluded={"providerJobId","providerCountry","provider"}
     if hide_sources: excluded.add("applyOptions")
@@ -55,7 +76,14 @@ def resume_data(r):
     return {"id":r.pk,"job_id":r.job_id,"updated_at":r.updated_at,**extra,**r.data}
 @ensure_csrf_cookie
 @require_http_methods(["GET"])
-def session(request): return JsonResponse({"user":{"name":request.user.first_name,"email":request.user.email,"admin":request.user.is_staff} if request.user.is_authenticated else None,"hide_source_data":sources_hidden()})
+def session(request):
+    if request.user.is_authenticated:
+        user_data={"name":request.user.first_name,"email":request.user.email,"admin":request.user.is_staff}
+        prof_data=get_profile(request.user).data
+    else:
+        user_data=None
+        prof_data=None
+    return JsonResponse({"user":user_data,"profile":prof_data,"hide_source_data":sources_hidden()})
 @require_http_methods(["GET","POST"])
 def site_settings(request):
     s=SiteSettings.load()
@@ -172,14 +200,14 @@ def market_stats(request):
         if cached is not None:
             return JsonResponse(cached)
     now = timezone.now()
-    qs = Job.objects.filter(active_filter(now), discovery=False)
-    total = qs.count()
+    active_jobs, _ = _cached_active_jobs(now, include_discoveries=False)
+    total = len(active_jobs)
     cat_counts = Counter()
     loc_counts = Counter()
     mode_counts = Counter()
     skill_counts = Counter()
     company_counts = Counter()
-    for j in qs.iterator(chunk_size=300):
+    for j in active_jobs:
         title_desc = f"{j.title or ''} {j.description or ''}".lower()
         title_lower = (j.title or "").lower()
         matched_cat = False
@@ -241,7 +269,6 @@ def market_stats(request):
 @authenticated
 @require_http_methods(["GET"])
 def source_status(request):
-    from django.db.models import Count
     now=timezone.now()
     hide_sources=sources_hidden()
     run=SearchRun.objects.filter(user=request.user).order_by("-created_at").first()
@@ -256,11 +283,12 @@ def source_status(request):
             "hide_source_data":True,
         })
     active_counts=dict(Job.objects.filter(active_filter(now)).values_list("source").annotate(c=Count("id")))
-    # Latest FeedCache per source so fresher shared/public syncs supersede stale unavailable statuses
+    # Latest FeedCache per source without transferring the multi-MB rows JSON payload
+    len_fn="jsonb_array_length" if connection.vendor=="postgresql" else "json_array_length"
     latest_cache={}
-    for fc in FeedCache.objects.order_by("-fetched_at"):
-        if fc.source not in latest_cache:
-            latest_cache[fc.source]=fc
+    for row in FeedCache.objects.annotate(row_count=Func("rows",function=len_fn,output_field=IntegerField())).values("source","fetched_at","row_count").order_by("-fetched_at"):
+        if row["source"] not in latest_cache:
+            latest_cache[row["source"]]=row
     run_map={s.get("source"):dict(s) for s in (run.statuses if run else []) if isinstance(s,dict) and s.get("source")}
     merged_run=[]
     available_sources=[]
@@ -270,8 +298,8 @@ def source_status(request):
         name=c["label"]
         st=run_map.get(name)
         fc=latest_cache.get(name)
-        if fc and (not st or st.get("status")=="unavailable" or not st.get("time") or fc.fetched_at.isoformat()>str(st.get("time"))):
-            st={"source":name,"status":"cached","count":len(fc.rows),"time":fc.fetched_at.isoformat()}
+        if fc and (not st or st.get("status")=="unavailable" or not st.get("time") or fc["fetched_at"].isoformat()>str(st.get("time"))):
+            st={"source":name,"status":"cached","count":fc["row_count"] or 0,"time":fc["fetched_at"].isoformat()}
         if st and st.get("status")=="unavailable":
             continue
         available_sources.append({"name":name,"provider":c["provider"],"configured":True,"active_jobs":active_counts.get(name,0)})
@@ -279,7 +307,7 @@ def source_status(request):
             merged_run.append(st)
     latest_time=run.created_at if run else None
     if latest_cache:
-        newest_fc=max(fc.fetched_at for fc in latest_cache.values())
+        newest_fc=max(fc["fetched_at"] for fc in latest_cache.values())
         if not latest_time or newest_fc>latest_time: latest_time=newest_fc
     return JsonResponse({
         "sources":available_sources,
@@ -555,16 +583,6 @@ def jobs(request):
     size=24
     saved=set(SavedJob.objects.filter(user=request.user).values_list("job_id",flat=True)) if request.user.is_authenticated else set()
     now=timezone.now()
-    active_qs=Job.objects.filter(active_filter(now))
-    has_stored_jobs=active_qs.exists()
-    qs=active_qs
-    if saved_only:qs=qs.filter(pk__in=saved)
-    if not discoveries and not saved_only:qs=qs.filter(discovery=False)
-    if mode:qs=qs.filter(mode__iexact=mode)
-    if date_days in ("1","7","30"):
-        cutoff=now-timedelta(days=int(date_days))
-        qs=qs.filter(Q(posted__gte=cutoff)|Q(posted__isnull=True,last_seen__gte=cutoff))
-    for word in q.split(): qs=qs.filter(Q(title__icontains=word)|Q(company__icontains=word)|Q(description__icontains=word)|Q(location__icontains=word))
     needs_user_loc=(p and not browse and not saved_only and not country) or sort=="nearby"
     if needs_user_loc and not (user_city or user_region or user_country):
         raw_prof=p or (get_profile(request.user).data if request.user.is_authenticated else {})
@@ -584,27 +602,56 @@ def jobs(request):
     hide_sources=sources_hidden()
     if hide_sources: source=""
     scope="all" if browse else "broader" if broad else "strict"
+    mode_lower=mode.strip().lower()
+    words=q.split()
+    cutoff=now-timedelta(days=int(date_days)) if date_days in ("1","7","30") else None
+
+    def _matches_base_filters(j):
+        if saved_only and j.pk not in saved: return False
+        if mode_lower and (j.mode or "").strip().lower()!=mode_lower: return False
+        if cutoff:
+            dt=j.posted or j.last_seen
+            if not dt or dt<cutoff: return False
+        if words:
+            hay=f"{j.title or ''} {j.company or ''} {j.description or ''} {j.location or ''}".lower()
+            if not all(w in hay for w in words): return False
+        return True
+
     if browse or saved_only:
         effective_sort=sort or "latest"
-        if effective_sort=="latest" or (effective_sort=="best_match" and not effective_p):
+        if (effective_sort=="latest" or (effective_sort=="best_match" and not effective_p)) and not source and not seniority and not employment and not country:
+            active_qs=Job.objects.filter(active_filter(now))
+            qs=active_qs
+            if saved_only:qs=qs.filter(pk__in=saved)
+            if not discoveries and not saved_only:qs=qs.filter(discovery=False)
+            if mode:qs=qs.filter(mode__iexact=mode)
+            if cutoff:qs=qs.filter(Q(posted__gte=cutoff)|Q(posted__isnull=True,last_seen__gte=cutoff))
+            for word in words: qs=qs.filter(Q(title__icontains=word)|Q(company__icontains=word)|Q(description__icontains=word)|Q(location__icontains=word))
             ordered_qs=qs.annotate(sort_date=Coalesce("posted","last_seen")).order_by("-sort_date","-id")
-            if not source and not seniority and not employment and not country:
-                total=ordered_qs.count()
-                page_jobs=list(ordered_qs[(page-1)*size:page*size])
-            else:
-                filtered=[
-                    j for j in ordered_qs.iterator(chunk_size=300)
-                    if (not source or source in j.sources or source==j.source)
-                    and (not seniority or _matches_seniority(j,seniority))
-                    and (not employment or _matches_employment(j,employment))
-                    and (not country or _matches_location(j,country))
-                ]
-                total=len(filtered)
-                page_jobs=filtered[(page-1)*size:page*size]
+            total=ordered_qs.count()
+            has_stored_jobs=True if total>0 else active_qs.exists()
+            page_jobs=list(ordered_qs[(page-1)*size:page*size])
             items=[scored(j,effective_p,saved,compiled=cp,hide_sources=hide_sources) for j in page_jobs]
+            return JsonResponse({"items":items,"total":total,"match_scope":scope,"page":page,"pages":max(1,(total+size-1)//size),"has_stored_jobs":has_stored_jobs})
+        cached_jobs,has_stored_jobs=_cached_active_jobs(now,include_discoveries=discoveries or saved_only)
+        if not has_stored_jobs and not (discoveries or saved_only):
+            has_stored_jobs=Job.objects.filter(active_filter(now)).exists()
+        if effective_sort=="latest" or (effective_sort=="best_match" and not effective_p):
+            filtered=[
+                j for j in cached_jobs
+                if _matches_base_filters(j)
+                and (not source or source in j.sources or source==j.source)
+                and (not seniority or _matches_seniority(j,seniority))
+                and (not employment or _matches_employment(j,employment))
+                and (not country or _matches_location(j,country))
+            ]
+            filtered.sort(key=lambda j:(j.posted or j.last_seen,j.pk),reverse=True)
+            total=len(filtered)
+            items=[scored(j,effective_p,saved,compiled=cp,hide_sources=hide_sources) for j in filtered[(page-1)*size:page*size]]
         else:
             pairs=[]
-            for j in qs.iterator(chunk_size=300):
+            for j in cached_jobs:
+                if not _matches_base_filters(j):continue
                 if source and source not in j.sources and source!=j.source:continue
                 if seniority and not _matches_seniority(j,seniority):continue
                 if employment and not _matches_employment(j,employment):continue
@@ -615,9 +662,13 @@ def jobs(request):
             total=len(pairs)
             items=[pair[1] for pair in pairs[(page-1)*size:page*size]]
         return JsonResponse({"items":items,"total":total,"match_scope":scope,"page":page,"pages":max(1,(total+size-1)//size),"has_stored_jobs":has_stored_jobs})
+    cached_jobs,has_stored_jobs=_cached_active_jobs(now,include_discoveries=discoveries)
+    if not has_stored_jobs and not discoveries:
+        has_stored_jobs=Job.objects.filter(active_filter(now)).exists()
     effective_sort=sort or "best_match"
     result=[]; related=[]; fallback=[]
-    for j in qs.iterator(chunk_size=300):
+    for j in cached_jobs:
+        if not _matches_base_filters(j):continue
         if source and source not in j.sources and source!=j.source:continue
         if seniority and not _matches_seniority(j,seniority):continue
         if employment and not _matches_employment(j,employment):continue

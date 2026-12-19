@@ -64,6 +64,10 @@ class SiteSettings(models.Model):
         verbose_name="Site settings"
         verbose_name_plural="Site settings"
     def __str__(self): return "Site settings"
+    def save(self,*args,**kwargs):
+        super().save(*args,**kwargs)
+        from django.core.cache import cache
+        cache.set("site-settings-hide-sources-v1",bool(self.hide_source_data),60)
     @classmethod
     def load(cls):
         obj,_=cls.objects.get_or_create(pk=1)

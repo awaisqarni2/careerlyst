@@ -1267,42 +1267,6 @@ html[data-theme="dark"] .filter-radio-item input[type="radio"]:checked {
   gap: 6px;
 }
 
-.job-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  border-top: 1px solid var(--color-border);
-  padding-top: 12px;
-  margin-top: 4px;
-}
-
-.job-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tailor-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 24%, transparent);
-  background: var(--cl-ai-soft);
-  color: var(--cl-ai-ink);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 0 12px;
-  border-radius: 6px;
-  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
-}
-
-.tailor-link:hover {
-  border-color: color-mix(in srgb, var(--color-accent) 42%, transparent);
-}
-
 /* Right Companion Rail */
 .jobs-rail {
   position: sticky;
