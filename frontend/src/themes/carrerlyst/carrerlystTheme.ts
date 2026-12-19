@@ -1,0 +1,70 @@
+import {defineTheme} from '@astryxdesign/core/theme';
+import {themePalette} from '@astryxdesign/core/palette';
+import {neutralTheme} from '@astryxdesign/theme-neutral/built';
+
+export const colorModes = ['light', 'dark'];
+
+export const carrerlystTheme = defineTheme({
+  name: 'carrerlyst',
+  extends: neutralTheme,
+  palette: themePalette({
+    accent: '#2f7554',
+    neutral: '#494b52',
+    success: '#2f7554',
+    warning: '#ea993b',
+    info: '#73ab84',
+    danger: '#dc2626',
+    vibrancy: 50,
+    recipe: 'astryx-oklch-v2',
+  }),
+  radius: {
+    base: 4,
+    multiplier: 1.25,
+  },
+  motion: {
+    tempo: 1,
+    character: 'crisp',
+  },
+  tokens: {
+    '--color-background-body': ['#eef2f6', '#18191b'],
+    '--color-background-surface': ['#ffffff', '#1f2023'],
+    '--color-background-card': ['#ffffff', '#1f2023'],
+    '--color-background-popover': ['#ffffff', '#1f2023'],
+    '--color-background-muted': ['#e2e8f0', '#282a2f'],
+    '--color-accent': ['#2f7554', '#2f7554'],
+    '--color-accent-muted': ['#2f75541f', '#73ab842e'],
+    '--color-on-accent': ['#ffffff', '#fdf5ec'],
+    '--color-text-primary': ['#18191b', '#fdf5ec'],
+    '--color-text-secondary': ['#494b52', '#9ea1a9'],
+    '--color-text-accent': ['#255d43', '#73ab84'],
+    '--color-border': ['#d8e0ea', '#2e3036'],
+    '--color-border-emphasized': ['#c2cddb', '#43464c'],
+    '--color-shadow': ['rgba(24, 25, 27, 0.06)', 'rgba(5, 5, 5, 0.45)'],
+  },
+  localTokens: {
+    '--cl-sidebar-bg': ['#f7f9fb', '#131416'],
+    '--cl-sidebar-active-bg': ['#e3eee6', '#132f22'],
+    '--cl-sidebar-active-fg': ['#1c4632', '#9cd7bc'],
+    '--cl-brand-to': ['#1c4632', '#1c4632'],
+    '--cl-studio-from': ['#132f22', '#091711'],
+    '--cl-studio-to': ['#255d43', '#1c4632'],
+    '--cl-ai-accent': ['#2f7554', '#73ab84'],
+    '--cl-ai-soft': ['#e3eee6', '#15241a'],
+    '--cl-ai-ink': ['#1c4632', '#abcdb5'],
+    '--cl-badge-match-bg': ['#e3eee6', '#132f22'],
+    '--cl-badge-match-fg': ['#1c4632', '#6ac49a'],
+    '--cl-badge-mode-bg': ['#cdebdd', '#15241a'],
+    '--cl-badge-mode-fg': ['#255d43', '#8fbc9c'],
+    '--cl-badge-warn-bg': ['#f4c79440', '#59340955'],
+    '--cl-badge-warn-fg': ['#593409', '#f4c794'],
+    '--cl-notice-err-bg': ['#fef2f2', '#2c1518'],
+    '--cl-notice-err-fg': ['#991b1b', '#fca5a5'],
+    '--cl-notice-err-border': ['#fecaca', '#5c2329'],
+    '--cl-toast-bg': ['#132f22', '#1f2023'],
+    '--cl-toast-fg': ['#fdf5ec', '#fdf5ec'],
+    '--cl-toast-border': ['#255d43', '#43464c'],
+    '--cl-status-dot': ['#2f7554', '#6ac49a'],
+    '--cl-heart': ['#e11d48', '#fb7185'],
+    '--cl-heart-soft': ['rgba(225, 29, 72, 0.09)', 'rgba(251, 113, 133, 0.14)'],
+  },
+});
