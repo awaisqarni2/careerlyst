@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
   Check,
@@ -21,10 +21,10 @@ import {api, photoFile} from '../api';
 import {Button, Empty, PageHeader, Pill, sections, styles} from '../components/ui';
 
 const QUICK_PROMPTS = [
-  ['Tighten summary', 'Make the professional summary sharper, 2-3 concise sentences highlighting core strengths.'],
-  ['Impact bullets', 'Rewrite experience lines into concise action-oriented bullet points starting with strong verbs. Keep all facts truthful.'],
-  ['Concise 1-page', 'Make the entire resume tighter and more concise so it fits cleanly on a single A4 page without losing key roles.'],
-  ['Tailor to role', 'Prioritize the most relevant skills and experience for the target role while staying 100% faithful to my facts.'],
+  ['Relevant skills only', 'Keep ONLY the skills directly relevant to this target job posting (6-10 sharp skills) and remove any unrelated extra skills.'],
+  ['Impact bullets', 'Rewrite experience bullets using strong action verbs and concrete scope/outcomes so recruiters immediately see impact. Keep all facts 100% truthful.'],
+  ['6-second scan', 'Sharpen the headline and summary for a 6-second recruiter scan so this resume immediately stands out for an interview callback.'],
+  ['Concise 1-page', 'Make the entire resume tighter and more concise so it fits cleanly on a single A4 page without losing key roles or achievements.'],
 ];
 
 const ENTRY_SNIPPETS = {
@@ -68,6 +68,8 @@ function formatPlainText(r) {
   return parts.join('\n').trim();
 }
 
+const ACTION_VERB_RE = /\b(built|engineered|architected|developed|designed|led|managed|delivered|launched|optimized|improved|reduced|increased|automated|implemented|created|scaled|streamlined|migrated|integrated|mentored|spearheaded|collaborated|analyzed)\b/i;
+
 function analyzeResume(r, jobDesc = '') {
   if (!r) return null;
   const skillList = parseSkills(r.sections?.skills);
@@ -75,15 +77,22 @@ function analyzeResume(r, jobDesc = '') {
   const experience = (r.sections?.experience || '').trim();
   const education = (r.sections?.education || '').trim();
   const hasBullets = /(^|\n)\s*[•\-*]\s+/m.test(experience);
+  const hasActionVerbs = ACTION_VERB_RE.test(experience);
+  const skillsFocused = skillList.length >= 4 && skillList.length <= 14;
+  const skillsBloated = skillList.length > 14;
 
   const checks = [
-    {label: 'Name & headline', ok: !!(r.name?.trim() && r.headline?.trim()), pts: 15},
-    {label: 'Contact details', ok: (r.contact?.filter(Boolean).length || 0) >= 1, pts: 15},
-    {label: 'Professional summary', ok: summary.length >= 40, pts: 15},
-    {label: 'Core skills (4+)', ok: skillList.length >= 4, pts: 20},
+    {label: 'Name & headline', ok: !!(r.name?.trim() && r.headline?.trim()), pts: 10},
+    {label: 'Contact details', ok: (r.contact?.filter(Boolean).length || 0) >= 1, pts: 10},
+    {label: 'Tailored summary', ok: summary.length >= 40, pts: 15},
+    {
+      label: skillsBloated ? `Focused skills (${skillList.length} — trim extras)` : 'Focused skills (4–14)',
+      ok: skillsFocused,
+      pts: 20,
+    },
     {label: 'Work experience', ok: experience.length >= 40, pts: 20},
-    {label: 'Bullet formatting', ok: hasBullets, pts: 10},
-    {label: 'Education', ok: education.length >= 10, pts: 5},
+    {label: 'Action-verb bullets', ok: hasBullets && hasActionVerbs, pts: 15},
+    {label: 'Education', ok: education.length >= 10, pts: 10},
   ];
   const score = checks.reduce((sum, c) => sum + (c.ok ? c.pts : 0), 0);
 
@@ -110,12 +119,23 @@ function analyzeResume(r, jobDesc = '') {
     }
   }
 
-  return {score, checks, matchedKeywords, missingKeywords};
+  return {score, checks, matchedKeywords, missingKeywords, skillsBloated};
 }
 
-function FormattedSectionBody({sectionKey, text}) {
+function FormattedSectionBody({sectionKey, text, inlineSkills = false}) {
   if (sectionKey === 'skills') {
     const items = parseSkills(text);
+    if (inlineSkills) {
+      return (
+        <div className="resume-skills-inline">
+          {items.map((x, i) => (
+            <span key={i} className="resume-skill-tag">
+              {x}
+            </span>
+          ))}
+        </div>
+      );
+    }
     return (
       <div>
         {items.map((x, i) => (
@@ -154,16 +174,22 @@ function FormattedSectionBody({sectionKey, text}) {
 }
 
 function ResumePreview({r}) {
-  const t = styles[r.template] || styles.executive;
-  const main = ['summary', 'experience', 'education', 'projects'];
-  const side = ['skills', 'languages', 'certifications'];
-  const isClassic = r.template === 'classic';
+  const t = styles[r.template] || styles.classic;
+  const layout = t.layout || (r.template === 'classic' ? 'classic' : 'sidebar');
+  const isSidebar = layout === 'sidebar';
+  const isBanner = layout === 'banner';
+  const isSwiss = layout === 'swiss';
+  const isClassic = layout === 'classic';
 
-  const renderSec = k =>
+  const sidebarMain = ['summary', 'experience', 'projects', 'education'];
+  const sidebarSide = ['skills', 'languages', 'certifications'];
+  const singleOrder = ['summary', 'skills', 'experience', 'projects', 'education', 'certifications', 'languages'];
+
+  const renderSec = (k, inlineSkills = false) =>
     r.sections?.[k]?.trim() ? (
       <section key={k}>
         <h4>{sections[k]}</h4>
-        <FormattedSectionBody sectionKey={k} text={r.sections[k]} />
+        <FormattedSectionBody sectionKey={k} text={r.sections[k]} inlineSkills={inlineSkills} />
       </section>
     ) : null;
 
@@ -175,46 +201,87 @@ function ResumePreview({r}) {
       .map(x => x[0]?.toUpperCase())
       .join('') || 'CV';
 
+  const contactItems = (r.contact || []).filter(Boolean);
+
   return (
     <article
-      className={'resume-paper ' + (isClassic ? 'classic' : '')}
+      className={`resume-paper layout-${layout}`}
       style={{
         '--paper-side': t.side,
         '--paper-accent': r.accent || t.accent,
         '--paper-side-ink': t.ink,
       }}
     >
-      {!isClassic && (
+      {isSidebar && (
         <aside className="resume-side">
           <div className="resume-avatar">
             {r.photo ? <img src={r.photo} alt="Candidate" /> : initials}
           </div>
-          {r.contact?.filter(Boolean).length > 0 && (
+          {contactItems.length > 0 && (
             <section>
               <h4>Contact</h4>
               <div className="resume-contact-list">
-                {r.contact.filter(Boolean).map((line, i) => (
+                {contactItems.map((line, i) => (
                   <div key={i}>{line}</div>
                 ))}
               </div>
             </section>
           )}
-          {side.map(renderSec)}
+          {sidebarSide.map(k => renderSec(k, false))}
         </aside>
       )}
-      <div className="resume-main">
-        <header>
-          <h2>{r.name || 'Your name'}</h2>
-          {r.headline && <p>{r.headline}</p>}
-          {isClassic && r.contact?.filter(Boolean).length > 0 && (
-            <small className="resume-classic-contact">
-              {r.contact.filter(Boolean).join(' · ')}
-            </small>
+
+      {isBanner && (
+        <header className="resume-banner">
+          <div className="resume-banner-copy">
+            <h2>{r.name || 'Your name'}</h2>
+            {r.headline && <p>{r.headline}</p>}
+            {contactItems.length > 0 && (
+              <div className="resume-banner-contact">
+                {contactItems.join('  |  ')}
+              </div>
+            )}
+          </div>
+          {r.photo && (
+            <div className="resume-banner-avatar">
+              <img src={r.photo} alt="Candidate" />
+            </div>
           )}
-          <div className="resume-rule" />
         </header>
-        {main.map(renderSec)}
-        {isClassic && side.map(renderSec)}
+      )}
+
+      {isSwiss && (
+        <header className="resume-swiss-head">
+          <div className="resume-swiss-left">
+            <h2>{r.name || 'Your name'}</h2>
+            {r.headline && <p>{r.headline}</p>}
+          </div>
+          {contactItems.length > 0 && (
+            <div className="resume-swiss-contact">
+              {contactItems.slice(0, 4).map((line, i) => (
+                <div key={i}>{line}</div>
+              ))}
+            </div>
+          )}
+        </header>
+      )}
+
+      <div className="resume-main">
+        {(isSidebar || isClassic) && (
+          <header>
+            <h2>{r.name || 'Your name'}</h2>
+            {r.headline && <p>{r.headline}</p>}
+            {isClassic && contactItems.length > 0 && (
+              <small className="resume-classic-contact">
+                {contactItems.join(' · ')}
+              </small>
+            )}
+            <div className="resume-rule" />
+          </header>
+        )}
+        {isSidebar
+          ? sidebarMain.map(k => renderSec(k, false))
+          : singleOrder.map(k => renderSec(k, true))}
       </div>
     </article>
   );
@@ -223,41 +290,68 @@ function ResumePreview({r}) {
 function TemplatePicker({selected, onSelect}) {
   return (
     <div className="template-grid">
-      {Object.entries(styles).map(([key, t]) => (
-        <button
-          type="button"
-          key={key}
-          onClick={() => onSelect(key)}
-          className={'template-card ' + (selected === key ? 'selected' : '')}
-        >
-          <div
-            className={'mini-resume ' + (key === 'classic' ? 'single' : '')}
-            style={{'--mini-side': t.side, '--mini-accent': t.accent}}
+      {Object.entries(styles).map(([key, t]) => {
+        const layout = t.layout || 'sidebar';
+        return (
+          <button
+            type="button"
+            key={key}
+            onClick={() => onSelect(key)}
+            className={'template-card ' + (selected === key ? 'selected' : '')}
           >
-            <div className="mini-sidebar">
-              <i />
-              <span />
-              <span />
-              <span />
+            <div
+              className={`mini-resume mini-${layout}`}
+              style={{'--mini-side': t.side, '--mini-accent': t.accent}}
+            >
+              {layout === 'sidebar' && (
+                <div className="mini-sidebar">
+                  <i />
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
+              {layout === 'banner' && (
+                <div className="mini-banner">
+                  <b />
+                  <i />
+                </div>
+              )}
+              {layout === 'swiss' && (
+                <div className="mini-swiss-head">
+                  <div className="mini-swiss-left">
+                    <b />
+                    <i />
+                  </div>
+                  <div className="mini-swiss-right">
+                    <span />
+                    <span />
+                  </div>
+                </div>
+              )}
+              <div className="mini-main">
+                {(layout === 'sidebar' || layout === 'classic') && <b />}
+                <i />
+                <span />
+                <span />
+                <span />
+                <i />
+                <span />
+                <span />
+              </div>
             </div>
-            <div className="mini-main">
-              <b />
-              <i />
-              <span />
-              <span />
-              <span />
-              <i />
-              <span />
-              <span />
+            <div className="flex items-center justify-between gap-1">
+              <strong>{t.name}</strong>
+              {selected === key ? (
+                <Check size={16} />
+              ) : (
+                t.badge && <span className="template-badge">{t.badge}</span>
+              )}
             </div>
-          </div>
-          <div className="flex items-center justify-between">
-            <strong>{t.name}</strong>
-            {selected === key && <Check size={17} />}
-          </div>
-          <small>{t.subtitle}</small>
-        </button>
-      ))}
+            <small>{t.subtitle}</small>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -336,7 +430,7 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
   const [list, setList] = useState([]);
   const [r, setR] = useState(null);
   const [dirty, setDirty] = useState(false);
-  const [template, setTemplate] = useState('executive');
+  const [template, setTemplate] = useState('classic');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState('');
@@ -344,6 +438,9 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
   const [refFile, setRefFile] = useState(null);
   const [permission, setPermission] = useState(false);
   const [useAI, setUseAI] = useState(() => !!profile.consent);
+  const [showCustomJob, setShowCustomJob] = useState(false);
+  const [customJob, setCustomJob] = useState({title: '', company: '', description: ''});
+  const autoTailoredJobRef = useRef(null);
 
   async function load() {
     try {
@@ -358,6 +455,40 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
     load();
   }, []);
 
+  // Automatically generate a customized resume when arriving from a job card's "Tailor CV" button
+  useEffect(() => {
+    if (!target?.id || !profile.role || !profile.skills) return;
+    if (autoTailoredJobRef.current === target.id) return;
+    autoTailoredJobRef.current = target.id;
+    let cancelled = false;
+    (async () => {
+      setBusy(true);
+      try {
+        const v = await api('resumes/', {
+          method: 'POST',
+          data: {
+            job_id: target.id,
+            template,
+            ai: !!profile.consent,
+          },
+        });
+        if (cancelled) return;
+        setR(v);
+        setDirty(false);
+        if (v.warning) notify(v.warning, 'error');
+        else notify(`Auto-customized resume created for ${target.title}. Switch between any of the 5 formats below!`);
+        await load();
+      } catch (e) {
+        if (!cancelled) notify(e.message, 'error');
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [target?.id]);
+
   // Keyboard shortcut Ctrl+S / Cmd+S to save open resume
   useEffect(() => {
     if (!r) return;
@@ -371,7 +502,8 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
     return () => window.removeEventListener('keydown', onKey);
   }, [r]);
 
-  const activeJobDescription = target?.description || r?.job_description || '';
+  const activeJobDescription = target?.description || r?.job_description || (showCustomJob ? customJob.description : '');
+  const hasCustomJob = !target && showCustomJob && !!(customJob.title.trim() || customJob.description.trim());
   const analysis = useMemo(
     () => analyzeResume(r, activeJobDescription),
     [r, activeJobDescription],
@@ -379,7 +511,7 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
 
   function openResume(version) {
     setR(version);
-    setTemplate(version.template || 'executive');
+    setTemplate(version.template || 'classic');
     setDirty(false);
   }
 
@@ -391,14 +523,26 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
     }
     setBusy(true);
     try {
+      const payload = {
+        job_id: target?.id || null,
+        template,
+        ai: useAI && !!profile.consent,
+      };
+      if (hasCustomJob) {
+        payload.custom_job = {
+          title: customJob.title.trim(),
+          company: customJob.company.trim(),
+          description: customJob.description.trim(),
+        };
+      }
       const v = await api('resumes/', {
         method: 'POST',
-        data: {job_id: target?.id || null, template, ai: useAI && !!profile.consent},
+        data: payload,
       });
       setR(v);
       setDirty(false);
       if (v.warning) notify(v.warning, 'error');
-      else notify('Resume created. Review every claim before exporting.');
+      else notify('Tailored resume created. Review every claim before exporting.');
       await load();
     } catch (e) {
       notify(e.message, 'error');
@@ -610,25 +754,68 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
       <section className="panel">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2>Choose your design</h2>
+            <h2>Top 5 professional resume formats</h2>
             <p>
               {target
-                ? `Tailoring for ${target.title} at ${target.company || 'Employer'}`
-                : 'Build a general resume from your saved profile, or select a job to tailor.'}
+                ? `Auto-customizing for ${target.title} at ${target.company || 'Employer'} — only relevant skills included.`
+                : hasCustomJob
+                  ? `Auto-customizing for ${customJob.title || 'your pasted job posting'} — only relevant skills included.`
+                  : 'Pick a recruiter-tested format. Every tailored resume keeps only job-relevant skills to maximize interview callbacks.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {target && onClearTarget && (
+            {target && onClearTarget ? (
               <Button secondary className="compact" onClick={onClearTarget}>
                 <X size={14} />
                 Switch to general resume
               </Button>
+            ) : (
+              <Button
+                secondary
+                className="compact"
+                onClick={() => setShowCustomJob(s => !s)}
+              >
+                <Sparkles size={14} />
+                {showCustomJob ? 'Hide pasted job' : 'Paste any job posting'}
+              </Button>
             )}
             <Pill color={profile.consent ? 'green' : 'neutral'} icon={Sparkles}>
-              {profile.consent ? 'AI enabled' : 'Profile mode'}
+              {profile.consent ? 'AI enabled' : 'Smart profile mode'}
             </Pill>
           </div>
         </div>
+
+        {!target && showCustomJob && (
+          <div className="custom-job-box">
+            <div className="form-grid">
+              <label>
+                Target job title
+                <input
+                  value={customJob.title}
+                  onChange={e => setCustomJob(j => ({...j, title: e.target.value}))}
+                  placeholder="e.g. Senior React Engineer"
+                />
+              </label>
+              <label>
+                Company (optional)
+                <input
+                  value={customJob.company}
+                  onChange={e => setCustomJob(j => ({...j, company: e.target.value}))}
+                  placeholder="e.g. Stripe"
+                />
+              </label>
+            </div>
+            <label className="mt-2">
+              Paste job description
+              <textarea
+                rows={4}
+                value={customJob.description}
+                onChange={e => setCustomJob(j => ({...j, description: e.target.value}))}
+                placeholder="Paste the job posting requirements here. Carrerlyst will auto-customize your summary, skills (relevant only), and experience bullets for this exact role…"
+              />
+            </label>
+          </div>
+        )}
 
         <TemplatePicker selected={template} onSelect={handleSelectTemplate} />
 
@@ -640,11 +827,15 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
               disabled={!profile.consent}
               onChange={e => setUseAI(e.target.checked)}
             />
-            AI-assisted tailoring
+            AI-assisted auto-customization
           </label>
           <Button disabled={busy} onClick={create}>
             <Sparkles size={17} />
-            {busy ? 'Generating…' : target ? 'Generate tailored resume' : 'Generate resume'}
+            {busy
+              ? 'Customizing resume…'
+              : target || hasCustomJob
+                ? 'Generate auto-customized resume'
+                : 'Generate resume'}
           </Button>
           {!profile.consent && (
             <button
@@ -746,6 +937,50 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
                     </div>
                   </div>
                 )}
+                {r.tailoring &&
+                  ((r.tailoring.notes && r.tailoring.notes.length > 0) ||
+                    (r.tailoring.trimmed_skills && r.tailoring.trimmed_skills.length > 0)) && (
+                    <div className="tailoring-insights">
+                      <small className="keyword-label">Smart tailoring applied</small>
+                      {r.tailoring.notes?.length > 0 && (
+                        <ul className="tailoring-notes-list">
+                          {r.tailoring.notes.map((note, idx) => (
+                            <li key={idx}>{note}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {r.tailoring.trimmed_skills?.length > 0 && (() => {
+                        const activeLower = new Set(
+                          parseSkills(r.sections?.skills).map(s => s.toLowerCase()),
+                        );
+                        const stillTrimmed = r.tailoring.trimmed_skills.filter(
+                          sk => !activeLower.has(sk.toLowerCase()),
+                        );
+                        if (!stillTrimmed.length) return null;
+                        return (
+                          <div className="trimmed-skills-row">
+                            <small className="small-muted">
+                              Omitted extra skills for focus (click to restore):
+                            </small>
+                            <div className="job-pills">
+                              {stillTrimmed.slice(0, 10).map(sk => (
+                                <button
+                                  type="button"
+                                  key={sk}
+                                  className="pill neutral clickable-pill"
+                                  title={`Restore "${sk}" to Core skills`}
+                                  onClick={() => addMissingKeyword(sk)}
+                                >
+                                  <Plus size={11} />
+                                  {sk}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
               </div>
             )}
 

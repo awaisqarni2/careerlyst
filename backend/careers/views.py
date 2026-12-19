@@ -14,13 +14,13 @@ from django.db.models.functions import Coalesce
 import logging
 logger=logging.getLogger(__name__)
 from django.shortcuts import get_object_or_404
-from .models import Profile,Job,SavedJob,Resume,SearchRun,AIUsage
+from .models import Profile,Job,SavedJob,Resume,SearchRun,AIUsage,FeedCache,SiteSettings
 from .services.matching import match, compile_profile
 from .services.lifecycle import active_filter
 from .services.cv_import import import_cv
 from django.core.cache import cache
 from .services.aggregation import refresh
-from .services.integrations import configs,PUBLIC_JOB_PROVIDERS
+from .services.integrations import configs,PUBLIC_JOB_PROVIDERS,is_job_provider_configured
 from .services.resumes import base_resume,draft,pdf,reference,sanitized_resume,validate_photo,safe_filename,TEMPLATES
 def error(message,status=400): return JsonResponse({"error":message},status=status)
 def read(request):
@@ -43,7 +43,11 @@ def reserve_ai(user):
         if count>=limit: raise ValueError("Daily AI request limit reached. You can still edit and download manually.")
         AIUsage.objects.create(user=user)
 def get_profile(user): return Profile.objects.get_or_create(user=user)[0]
-def job_data(j): return {**{k:v for k,v in j.metadata.items() if k not in ("providerJobId","providerCountry","provider")}, "expires":j.expires_at or j.metadata.get("expires",""),"id":j.pk,"title":j.title,"company":j.company,"location":j.location,"url":j.url,"description":j.description,"source":j.source,"sources":j.sources,"mode":j.mode,"employment":j.employment,"posted":j.posted,"last_seen":j.last_seen,"discovery":j.discovery}
+def sources_hidden(): return bool(SiteSettings.load().hide_source_data)
+def job_data(j,hide_sources=False):
+    excluded={"providerJobId","providerCountry","provider"}
+    if hide_sources: excluded.add("applyOptions")
+    return {**{k:v for k,v in j.metadata.items() if k not in excluded}, "expires":j.expires_at or j.metadata.get("expires",""),"id":j.pk,"title":j.title,"company":j.company,"location":j.location,"url":j.url,"description":j.description,"source":"" if hide_sources else j.source,"sources":[] if hide_sources else j.sources,"mode":j.mode,"employment":j.employment,"posted":j.posted,"last_seen":j.last_seen,"discovery":j.discovery}
 def resume_data(r):
     extra = {}
     if r.job_id and r.job:
@@ -51,7 +55,21 @@ def resume_data(r):
     return {"id":r.pk,"job_id":r.job_id,"updated_at":r.updated_at,**extra,**r.data}
 @ensure_csrf_cookie
 @require_http_methods(["GET"])
-def session(request): return JsonResponse({"user":{"name":request.user.first_name,"email":request.user.email,"admin":request.user.is_staff} if request.user.is_authenticated else None})
+def session(request): return JsonResponse({"user":{"name":request.user.first_name,"email":request.user.email,"admin":request.user.is_staff} if request.user.is_authenticated else None,"hide_source_data":sources_hidden()})
+@require_http_methods(["GET","POST"])
+def site_settings(request):
+    s=SiteSettings.load()
+    if request.method=="POST":
+        if not request.user.is_authenticated: return error("Sign in to continue.",401)
+        if not request.user.is_staff: return error("Admin access required.",403)
+        try:
+            d=read(request)
+            if "hide_source_data" in d:
+                s.hide_source_data=bool(d["hide_source_data"])
+                s.save()
+        except (ValueError,TypeError) as e:
+            return error(str(e)[:300])
+    return JsonResponse({"hide_source_data":s.hide_source_data})
 @require_http_methods(["POST"])
 def sign_in(request):
     try:
@@ -223,9 +241,53 @@ def market_stats(request):
 @authenticated
 @require_http_methods(["GET"])
 def source_status(request):
+    from django.db.models import Count
+    now=timezone.now()
+    hide_sources=sources_hidden()
     run=SearchRun.objects.filter(user=request.user).order_by("-created_at").first()
     cs=configs()
-    return JsonResponse({"sources":[{"name":c["label"],"provider":c["provider"],"configured":bool(c["key"] or c["provider"] in (*PUBLIC_JOB_PROVIDERS,"greenhouse","lever"))} for c in cs if c["provider"] not in ("openai","groq","gemini")],"models":[{"name":c["label"],"provider":c["provider"],"model":c["model"],"vision":c["vision"],"configured":bool(c["key"])} for c in cs if c["provider"] in ("openai","groq","gemini")],"last_run":run.statuses if run else [],"last_updated":run.created_at if run else None})
+    models_list=[{"name":c["label"],"provider":c["provider"],"model":c["model"],"vision":c["vision"],"configured":bool(c["key"])} for c in cs if c["provider"] in ("openai","groq","gemini")]
+    if hide_sources:
+        return JsonResponse({
+            "sources":[],
+            "models":models_list,
+            "last_run":[],
+            "last_updated":None,
+            "hide_source_data":True,
+        })
+    active_counts=dict(Job.objects.filter(active_filter(now)).values_list("source").annotate(c=Count("id")))
+    # Latest FeedCache per source so fresher shared/public syncs supersede stale unavailable statuses
+    latest_cache={}
+    for fc in FeedCache.objects.order_by("-fetched_at"):
+        if fc.source not in latest_cache:
+            latest_cache[fc.source]=fc
+    run_map={s.get("source"):dict(s) for s in (run.statuses if run else []) if isinstance(s,dict) and s.get("source")}
+    merged_run=[]
+    available_sources=[]
+    for c in cs:
+        if c["provider"] in ("openai","groq","gemini"): continue
+        if not is_job_provider_configured(c): continue
+        name=c["label"]
+        st=run_map.get(name)
+        fc=latest_cache.get(name)
+        if fc and (not st or st.get("status")=="unavailable" or not st.get("time") or fc.fetched_at.isoformat()>str(st.get("time"))):
+            st={"source":name,"status":"cached","count":len(fc.rows),"time":fc.fetched_at.isoformat()}
+        if st and st.get("status")=="unavailable":
+            continue
+        available_sources.append({"name":name,"provider":c["provider"],"configured":True,"active_jobs":active_counts.get(name,0)})
+        if st:
+            merged_run.append(st)
+    latest_time=run.created_at if run else None
+    if latest_cache:
+        newest_fc=max(fc.fetched_at for fc in latest_cache.values())
+        if not latest_time or newest_fc>latest_time: latest_time=newest_fc
+    return JsonResponse({
+        "sources":available_sources,
+        "models":models_list,
+        "last_run":merged_run,
+        "last_updated":latest_time,
+        "hide_source_data":False,
+    })
 @require_http_methods(["POST"])
 def public_sync(request):
     # Anonymous visitors can trigger only the free shared feeds, at most hourly.
@@ -260,8 +322,8 @@ def sync(request):
 def profile_match(request):
     p=get_profile(request.user).data if request.user.is_authenticated else {}
     return p if p.get("role") and p.get("skills") else {}
-def scored(j,p,saved,compiled=None):
-    d=job_data(j)
+def scored(j,p,saved,compiled=None,hide_sources=False):
+    d=job_data(j,hide_sources=hide_sources)
     score=match(d,p,compiled=compiled) if p else {"score":None,"matched":[],"gaps":[],"reasons":[],"related":False,"compatible":False}
     return {**d,**score,"saved":j.pk in saved}
 _SEN_JUNIOR_RE=re.compile(r"\b(junior|jr\.?|entry[- ]level|graduate|associate|intern|internship)\b")
@@ -475,9 +537,17 @@ def _matches_employment(j, employment):
         return bool(_EMP_INTERN_RE.search(haystack))
     return emp in haystack
 
+def _sort_key_for(sort_mode):
+    if sort_mode == "latest":
+        return lambda pair: (pair[1]["posted"] or pair[1]["last_seen"], pair[1]["score"] or 0, pair[0])
+    if sort_mode == "nearby":
+        return lambda pair: (pair[0], pair[1]["score"] or 0, pair[1]["posted"] or pair[1]["last_seen"])
+    return lambda pair: (pair[1]["score"] or 0, pair[0], pair[1]["posted"] or pair[1]["last_seen"])
+
 @require_http_methods(["GET"])
 def jobs(request):
-    p=profile_match(request); q=request.GET.get("q","").lower().strip()[:150]; country=request.GET.get("country","").strip()[:100]; user_city=request.GET.get("user_city","").strip()[:100]; user_region=request.GET.get("user_region","").strip()[:100]; user_country=request.GET.get("user_country","").strip()[:100]; mode=request.GET.get("mode",""); broad=request.GET.get("broader")=="1"; saved_only=request.GET.get("saved")=="1"; discoveries=request.GET.get("discoveries")=="1"; source=request.GET.get("source",""); seniority=request.GET.get("seniority","").strip(); employment=request.GET.get("employment","").strip(); date_days=request.GET.get("date","").strip()
+    p=profile_match(request); q=request.GET.get("q","").lower().strip()[:150]; country=request.GET.get("country","").strip()[:100]; user_city=request.GET.get("user_city","").strip()[:100]; user_region=request.GET.get("user_region","").strip()[:100]; user_country=request.GET.get("user_country","").strip()[:100]; mode=request.GET.get("mode",""); broad=request.GET.get("broader")=="1"; saved_only=request.GET.get("saved")=="1"; discoveries=request.GET.get("discoveries")=="1"; source=request.GET.get("source",""); seniority=request.GET.get("seniority","").strip(); employment=request.GET.get("employment","").strip(); date_days=request.GET.get("date","").strip(); sort=request.GET.get("sort","").strip().lower()
+    if sort not in ("latest","best_match","nearby"): sort=""
     browse=request.GET.get("all")=="1" or not p
     if saved_only and not request.user.is_authenticated:return error("Sign in to see saved jobs.",401)
     try:page=max(1,int(request.GET.get("page",1)))
@@ -495,8 +565,10 @@ def jobs(request):
         cutoff=now-timedelta(days=int(date_days))
         qs=qs.filter(Q(posted__gte=cutoff)|Q(posted__isnull=True,last_seen__gte=cutoff))
     for word in q.split(): qs=qs.filter(Q(title__icontains=word)|Q(company__icontains=word)|Q(description__icontains=word)|Q(location__icontains=word))
-    if p and not browse and not saved_only and not country and not (user_city or user_region or user_country):
-        p_loc=str(p.get("location") or p.get("preferred_location") or "").strip()
+    needs_user_loc=(p and not browse and not saved_only and not country) or sort=="nearby"
+    if needs_user_loc and not (user_city or user_region or user_country):
+        raw_prof=p or (get_profile(request.user).data if request.user.is_authenticated else {})
+        p_loc=str(raw_prof.get("location") or raw_prof.get("preferred_location") or "").strip()
         if p_loc:
             user_city,user_region,user_country=_parse_location_parts(p_loc)
         else:
@@ -509,24 +581,41 @@ def jobs(request):
         elif has_user_loc:
             effective_p={**p,"preferred_location":""}
     cp=compile_profile(effective_p) if effective_p else None
+    hide_sources=sources_hidden()
+    if hide_sources: source=""
     scope="all" if browse else "broader" if broad else "strict"
     if browse or saved_only:
-        ordered_qs=qs.annotate(sort_date=Coalesce("posted","last_seen")).order_by("-sort_date","-id")
-        if not source and not seniority and not employment and not country:
-            total=ordered_qs.count()
-            page_jobs=list(ordered_qs[(page-1)*size:page*size])
+        effective_sort=sort or "latest"
+        if effective_sort=="latest" or (effective_sort=="best_match" and not effective_p):
+            ordered_qs=qs.annotate(sort_date=Coalesce("posted","last_seen")).order_by("-sort_date","-id")
+            if not source and not seniority and not employment and not country:
+                total=ordered_qs.count()
+                page_jobs=list(ordered_qs[(page-1)*size:page*size])
+            else:
+                filtered=[
+                    j for j in ordered_qs.iterator(chunk_size=300)
+                    if (not source or source in j.sources or source==j.source)
+                    and (not seniority or _matches_seniority(j,seniority))
+                    and (not employment or _matches_employment(j,employment))
+                    and (not country or _matches_location(j,country))
+                ]
+                total=len(filtered)
+                page_jobs=filtered[(page-1)*size:page*size]
+            items=[scored(j,effective_p,saved,compiled=cp,hide_sources=hide_sources) for j in page_jobs]
         else:
-            filtered=[
-                j for j in ordered_qs.iterator(chunk_size=300)
-                if (not source or source in j.sources or source==j.source)
-                and (not seniority or _matches_seniority(j,seniority))
-                and (not employment or _matches_employment(j,employment))
-                and (not country or _matches_location(j,country))
-            ]
-            total=len(filtered)
-            page_jobs=filtered[(page-1)*size:page*size]
-        items=[scored(j,effective_p,saved,compiled=cp) for j in page_jobs]
+            pairs=[]
+            for j in qs.iterator(chunk_size=300):
+                if source and source not in j.sources and source!=j.source:continue
+                if seniority and not _matches_seniority(j,seniority):continue
+                if employment and not _matches_employment(j,employment):continue
+                if country and not _matches_location(j,country):continue
+                loc_tier=_for_me_location_tier(j,user_city,user_region,user_country) if has_user_loc else 0
+                pairs.append((loc_tier,scored(j,effective_p,saved,compiled=cp,hide_sources=hide_sources)))
+            pairs.sort(key=_sort_key_for(effective_sort),reverse=True)
+            total=len(pairs)
+            items=[pair[1] for pair in pairs[(page-1)*size:page*size]]
         return JsonResponse({"items":items,"total":total,"match_scope":scope,"page":page,"pages":max(1,(total+size-1)//size),"has_stored_jobs":has_stored_jobs})
+    effective_sort=sort or "best_match"
     result=[]; related=[]; fallback=[]
     for j in qs.iterator(chunk_size=300):
         if source and source not in j.sources and source!=j.source:continue
@@ -534,13 +623,13 @@ def jobs(request):
         if employment and not _matches_employment(j,employment):continue
         if country:
             if not _matches_location(j,country):continue
-            loc_tier=2
+            loc_tier=_for_me_location_tier(j,user_city,user_region,user_country) if (effective_sort=="nearby" and has_user_loc) else 2
         elif has_user_loc:
             loc_tier=_for_me_location_tier(j,user_city,user_region,user_country)
             if loc_tier==0:continue
         else:
             loc_tier=0
-        item=scored(j,effective_p,saved,compiled=cp)
+        item=scored(j,effective_p,saved,compiled=cp,hide_sources=hide_sources)
         if not item["related"]:
             fallback.append((loc_tier,item))
             continue
@@ -549,17 +638,26 @@ def jobs(request):
             continue
         if not broad and item["score"]<35:related.append((loc_tier,item));continue
         result.append((loc_tier,item))
-    if not result and related:result=related;scope="related"
-    elif not result and fallback:result=fallback;scope="related"
-    result.sort(key=lambda pair:(pair[1]["score"] or 0,pair[0],pair[1]["posted"] or pair[1]["last_seen"]),reverse=True)
-    ordered_items=[pair[1] for pair in result]
+    sk=_sort_key_for(effective_sort)
+    result.sort(key=sk,reverse=True)
+    related.sort(key=sk,reverse=True)
+    fallback.sort(key=sk,reverse=True)
+    if result:
+        combined=result+related
+    elif related:
+        combined=related
+        scope="related"
+    else:
+        combined=fallback
+        scope="related"
+    ordered_items=[pair[1] for pair in combined]
     return JsonResponse({"items":ordered_items[(page-1)*size:page*size],"total":len(ordered_items),"match_scope":scope,"page":page,"pages":max(1,(len(ordered_items)+size-1)//size),"has_stored_jobs":has_stored_jobs})
 @require_http_methods(["GET"])
 def job_detail(request,pk):
     j=Job.objects.filter(active_filter(timezone.now()),pk=pk).first()
     if not j:return error("This listing is no longer available.",404)
     saved={pk} if request.user.is_authenticated and SavedJob.objects.filter(user=request.user,job_id=pk).exists() else set()
-    return JsonResponse(scored(j,profile_match(request),saved))
+    return JsonResponse(scored(j,profile_match(request),saved,hide_sources=sources_hidden()))
 @authenticated
 @require_http_methods(["POST"])
 def save_job(request,pk):
@@ -574,11 +672,26 @@ def resumes(request):
     if not p.get("role") or not p.get("skills"):return error("Complete your role and skills first.")
     j=get_object_or_404(Job,active_filter(timezone.now()),pk=d["job_id"],discovery=False) if d.get("job_id") else None
     jd=job_data(j) if j else None
-    r=base_resume(p,jd,d.get("template","executive")); warning=""
+    if not jd and isinstance(d.get("custom_job"),dict):
+        cj=d["custom_job"]
+        cj_title=str(cj.get("title") or "").strip()[:160]
+        cj_company=str(cj.get("company") or "").strip()[:120]
+        cj_desc=str(cj.get("description") or "").strip()[:8000]
+        if cj_title or cj_desc:
+            jd={"title":cj_title or p.get("role","Target Role"),"company":cj_company,"description":cj_desc}
+    r=base_resume(p,jd,d.get("template","classic")); warning=""
     if d.get("ai") and p.get("consent"):
         try:
             reserve_ai(request.user)
-            r=draft(p,jd,r,"Create a polished truthful resume tailored to the job." if j else "Create a polished profile resume.","",[],configs())
+            ai_goal=(
+                "Auto-customize this resume to maximize interview callbacks for the target job posting. "
+                "Include ONLY verified skills directly relevant to this job (omit unrelated extra skills), "
+                "tailor the headline and summary, and sharpen experience and project bullets to highlight "
+                "the strongest job-relevant impact truthfully."
+                if jd
+                else "Create a polished, high-impact, recruiter-ready profile resume with focused relevant skills and strong action-oriented bullets."
+            )
+            r=draft(p,jd,r,ai_goal,"",[],configs())
         except ValueError as e: warning=str(e)
     obj=Resume.objects.create(user=request.user,job=j,data=r)
     return JsonResponse({**resume_data(obj),"warning":warning},status=201)

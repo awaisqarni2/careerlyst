@@ -132,7 +132,7 @@ class WorkspaceTests(TestCase):
         now=timezone.now()
         res=self.c.get("/api/sources/").json()
         by_provider={s["provider"]:s for s in res["sources"]}
-        for p in ("linkedin","mustakbil","brightspyre","jobzpk","remotive","weworkremotely","workingnomads"):
+        for p in ("linkedin","linkedin_posts","mustakbil","brightspyre","jobzpk","remotive","weworkremotely","workingnomads"):
             self.assertIn(p,by_provider)
             self.assertTrue(by_provider[p]["configured"])
         Job.objects.create(fingerprint="pk_def1",title="React Developer",company="Karachi Soft",description="React",location="Karachi, Pakistan",mode="On-site",url="https://example.com/pk_def1",source="Mustakbil (Pakistan)",sources=["Mustakbil (Pakistan)"],posted=now,last_seen=now,is_active=True)
@@ -144,3 +144,246 @@ class WorkspaceTests(TestCase):
         # Internship filter works cleanly
         intern_res=self.c.get("/api/jobs/?all=0&employment=Internship").json()
         self.assertEqual([j["url"] for j in intern_res["items"]],["https://example.com/rem_def1"])
+
+    def test_sort_latest_best_match_and_nearby(self):
+        from datetime import timedelta
+        now=timezone.now()
+        prof=Profile.objects.get(user=self.user)
+        prof.data["skills"]="React, TypeScript, Node.js"
+        prof.save()
+        # 1) Newest, weak match, far away
+        Job.objects.create(fingerprint="s_new",title="Accountant",company="US Firm",description="Tax and finance",location="New York, United States",mode="On-site",url="https://example.com/s_new",source="LinkedIn",sources=["LinkedIn"],posted=now,last_seen=now,is_active=True)
+        # 2) Older, strong match (all 3 skills), remote
+        Job.objects.create(fingerprint="s_match",title="React Developer",company="Global Co",description="React TypeScript Node.js Frontend",location="Worldwide",mode="Remote",url="https://example.com/s_match",source="Remotive",sources=["Remotive"],posted=now-timedelta(days=5),last_seen=now-timedelta(days=5),is_active=True)
+        # 3) Middle age, moderate match (1 of 3 skills, still >= 35), same city (Lahore)
+        Job.objects.create(fingerprint="s_near",title="Software Developer",company="Lahore Studio",description="React HTML CSS",location="Lahore, Pakistan",mode="On-site",url="https://example.com/s_near",source="Mustakbil (Pakistan)",sources=["Mustakbil (Pakistan)"],posted=now-timedelta(days=2),last_seen=now-timedelta(days=2),is_active=True)
+        # 4) Same country (Karachi), older
+        Job.objects.create(fingerprint="s_pk",title="Web Developer",company="Karachi Soft",description="HTML CSS",location="Karachi, Pakistan",mode="On-site",url="https://example.com/s_pk",source="Mustakbil (Pakistan)",sources=["Mustakbil (Pakistan)"],posted=now-timedelta(days=4),last_seen=now-timedelta(days=4),is_active=True)
+
+        # Browse mode: sort=latest
+        latest=self.c.get("/api/jobs/?all=1&sort=latest").json()
+        self.assertEqual([j["url"] for j in latest["items"]],["https://example.com/s_new","https://example.com/s_near","https://example.com/s_pk","https://example.com/s_match"])
+
+        # Browse mode: sort=best_match
+        best=self.c.get("/api/jobs/?all=1&sort=best_match").json()
+        self.assertEqual(best["items"][0]["url"],"https://example.com/s_match")
+        self.assertEqual(best["items"][-1]["url"],"https://example.com/s_new")
+
+        # Browse mode: sort=nearby (city > country > remote > other)
+        nearby=self.c.get("/api/jobs/?all=1&sort=nearby&user_city=Lahore&user_country=Pakistan").json()
+        self.assertEqual([j["url"] for j in nearby["items"]],["https://example.com/s_near","https://example.com/s_pk","https://example.com/s_match","https://example.com/s_new"])
+
+        # Jobs For Me mode: sort=latest puts newer Lahore job ahead of older higher-score remote job
+        fm_latest=self.c.get("/api/jobs/?all=0&sort=latest&user_city=Lahore&user_country=Pakistan").json()
+        self.assertEqual(fm_latest["items"][0]["url"],"https://example.com/s_near")
+
+        # Jobs For Me mode: sort=nearby puts same-city Lahore job first
+        fm_nearby=self.c.get("/api/jobs/?all=0&sort=nearby&user_city=Lahore&user_country=Pakistan").json()
+        self.assertEqual(fm_nearby["items"][0]["url"],"https://example.com/s_near")
+
+        # Jobs For Me mode: sort=best_match puts highest score React Developer first
+        fm_best=self.c.get("/api/jobs/?all=0&sort=best_match&user_city=Lahore&user_country=Pakistan").json()
+        self.assertEqual(fm_best["items"][0]["url"],"https://example.com/s_match")
+
+    def test_tailored_resume_keeps_only_relevant_skills_and_all_5_pdf_formats(self):
+        from .services.resumes import TEMPLATES, draft, base_resume, pdf
+        prof=Profile.objects.get(user=self.user)
+        prof.data.update({
+            "name":"Amina Khan",
+            "role":"Full Stack Engineer",
+            "skills":"Python, Django, PostgreSQL, Docker, AWS, REST API, React, TypeScript, Photoshop, Accounting, QuickBooks, Tax, SAP, WordPress",
+            "experience":"Software Engineer | Acme | 2022 - Present\n• Built Photoshop banners for internal events.\n• Engineered Django REST APIs and PostgreSQL pipelines deployed on AWS Docker.",
+            "education":"BS Computer Science | NUST | 2018 - 2022",
+            "consent":True,
+        })
+        prof.save()
+        job=Job.objects.create(
+            fingerprint="py_be_1",
+            title="Senior Python Backend Engineer",
+            company="Stripe",
+            description="Looking for a Python engineer skilled in Django, PostgreSQL, Docker, AWS, and REST API design.",
+            location="Remote",
+            mode="Remote",
+            url="https://example.com/py_be_1",
+            source="Remotive",
+            sources=["Remotive"],
+            posted=timezone.now(),
+            last_seen=timezone.now(),
+            is_active=True,
+        )
+        # 1) Deterministic job-tailored resume trims unrelated skills
+        res=self.c.post("/api/resumes/",{"job_id":job.pk,"template":"swiss","ai":False},content_type="application/json")
+        self.assertEqual(res.status_code,201)
+        data=res.json()
+        skills_text=data["sections"]["skills"]
+        for expected in ("Python","Django","PostgreSQL","Docker","AWS","REST API"):
+            self.assertIn(expected,skills_text)
+        for unrelated in ("Photoshop","Accounting","QuickBooks","Tax","SAP"):
+            self.assertNotIn(unrelated,skills_text)
+        self.assertTrue(len(data["tailoring"]["trimmed_skills"])>=5)
+        # Job-relevant experience bullet bubbles above unrelated bullet
+        exp_lines=[ln for ln in data["sections"]["experience"].splitlines() if ln.startswith("•")]
+        self.assertIn("Django",exp_lines[0])
+
+        # 2) Custom pasted job posting works via API
+        custom_res=self.c.post(
+            "/api/resumes/",
+            {
+                "template":"modern",
+                "ai":False,
+                "custom_job":{
+                    "title":"Frontend React Engineer",
+                    "company":"Vercel",
+                    "description":"Build modern React and TypeScript web applications.",
+                },
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(custom_res.status_code,201)
+        cdata=custom_res.json()
+        self.assertIn("React",cdata["sections"]["skills"])
+        self.assertIn("TypeScript",cdata["sections"]["skills"])
+        self.assertNotIn("Accounting",cdata["sections"]["skills"])
+        self.assertEqual(cdata["job_title"],"Frontend React Engineer")
+
+        # 3) AI draft respects skill pruning and never re-adds unselected profile skills
+        mock_ai_resp={
+            "choices":[{
+                "message":{
+                    "content":'{"headline":"Python Backend Engineer","template":"classic","accent":"","sections":{"summary":"Backend engineer focused on Python, Django, and AWS.","skills":"Python · Django · PostgreSQL · Docker · AWS · REST API","experience":"Software Engineer | Acme | 2022 - Present\\n• Engineered Django REST APIs and PostgreSQL pipelines on AWS Docker."},"tailoring_notes":["Kept only 6 backend skills matching the job posting."]}'
+                }
+            }]
+        }
+        base=base_resume(prof.data,{"title":job.title,"company":job.company,"description":job.description},"classic")
+        with patch("careers.services.resumes.http",return_value=mock_ai_resp):
+            ai_out=draft(prof.data,{"title":job.title,"company":job.company,"description":job.description},base,"Tailor","",[],[{"provider":"openai","key":"sk-test","model":"gpt-4o-mini","label":"OpenAI","vision":False}])
+        self.assertNotIn("Accounting",ai_out["sections"]["skills"])
+        self.assertNotIn("Photoshop",ai_out["sections"]["skills"])
+        self.assertIn("Python",ai_out["sections"]["skills"])
+        self.assertTrue(len(ai_out["tailoring"]["notes"])>=1)
+
+        # 4) All Top 5 professional resume formats export valid PDFs
+        self.assertEqual(set(TEMPLATES.keys()),{"classic","executive","modern","editorial","swiss"})
+        for tpl in ("classic","executive","modern","editorial","swiss"):
+            pdf_bytes=pdf({**data,"template":tpl})
+            self.assertTrue(pdf_bytes.startswith(b"%PDF-"),f"Invalid PDF for template {tpl}")
+            self.assertGreater(len(pdf_bytes),1000)
+
+    def test_linkedin_posts_internship_web_search(self):
+        from .services.scraper import _parse_linkedin_posts_rss, fetch_linkedin_posts
+        from .services.providers import row
+        from .services.matching import clean
+        sample_rss = """<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <item>
+            <title>📢 #Hiring WE ARE HIRING! Software Engineering Intern at Arbexel Technologies in Lahore. Apply through https://lnkd.in/abc123 - LinkedIn</title>
+            <link>https://news.google.com/rss/articles/test-pk-1</link>
+            <pubDate>Thu, 17 Dec 2026 07:22:46 GMT</pubDate>
+            <source url="https://www.linkedin.com">LinkedIn</source>
+          </item>
+          <item>
+            <title>🌍 SPRING VIRTUAL INTERNSHIP PROGRAM 2027 — Applications Are Now Open! Remote internship worldwide. - LinkedIn</title>
+            <link>https://news.google.com/rss/articles/test-rem-1</link>
+            <pubDate>Mon, 14 Dec 2026 10:45:01 GMT</pubDate>
+            <source url="https://www.linkedin.com">LinkedIn</source>
+          </item>
+          <item>
+            <title>I am happy to share that I have successfully completed my 6 week internship at State Bank of Pakistan! - LinkedIn</title>
+            <link>https://news.google.com/rss/articles/test-completed</link>
+            <pubDate>Wed, 16 Dec 2026 09:00:00 GMT</pubDate>
+            <source url="https://www.linkedin.com">LinkedIn</source>
+          </item>
+          <item>
+            <title>Applications Open | Ph.D. in Pharmacy Practice | 2027-2028 - LinkedIn</title>
+            <link>https://news.google.com/rss/articles/test-phd</link>
+            <pubDate>Wed, 16 Dec 2026 09:00:00 GMT</pubDate>
+            <source url="https://www.linkedin.com">LinkedIn</source>
+          </item>
+        </channel></rss>"""
+        parsed = _parse_linkedin_posts_rss(sample_rss, default_scope="pakistan")
+        self.assertEqual(len(parsed), 2)
+        pk_item, rem_item = parsed[0], parsed[1]
+        self.assertEqual(pk_item["company"], "Arbexel Technologies")
+        self.assertEqual(pk_item["location"], "Lahore, Pakistan")
+        self.assertEqual(pk_item["employment"], "Internship")
+        self.assertTrue(any(o["url"] == "https://lnkd.in/abc123" for o in pk_item["apply_options"]))
+        self.assertEqual(rem_item["mode"], "Remote")
+        self.assertEqual(rem_item["location"], "Worldwide")
+
+        with patch("careers.services.scraper._fetch_xml", return_value=sample_rss):
+            rows = fetch_linkedin_posts({"label": "LinkedIn Posts (Internships)"}, {"role": "Software Engineer"}, row, clean)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(r["employment"] == "Internship" and not r["discovery"] for r in rows))
+        self.assertEqual(rows[0]["metadata"]["provider"], "linkedin_posts")
+        self.assertEqual(rows[0]["metadata"]["providerCountry"], "pk")
+
+    def test_unavailable_sources_hidden_and_admin_toggle(self):
+        from .models import Integration, SiteSettings
+        # Seed enabled integrations that are missing credentials/boards
+        Integration.objects.create(provider="tavily",label="Tavily",enabled=True,priority=1)
+        Integration.objects.create(provider="jooble",label="Jooble",enabled=True,priority=2)
+        Integration.objects.create(provider="lever",label="Lever",enabled=True,priority=3)
+        # Mark one public feed as unavailable in the latest SearchRun
+        SearchRun.objects.create(user=self.user,statuses=[{"source":"Jobicy","status":"unavailable","reason":"Timeout"}])
+        with patch.dict("os.environ",{"TAVILY_API_KEY":"","JOOBLE_API_KEY":"","ADZUNA_API_KEY":"","ADZUNA_APP_ID":"","JSEARCH_API_KEY":"","LEVER_BOARDS":""}):
+            res=self.c.get("/api/sources/").json()
+        providers={s["provider"] for s in res["sources"]}
+        self.assertNotIn("tavily",providers)
+        self.assertNotIn("jooble",providers)
+        self.assertNotIn("lever",providers)
+        self.assertNotIn("jobicy",providers)
+        self.assertIn("remoteok",providers)
+        self.assertFalse(res["hide_source_data"])
+
+        # Create a job to verify source website data hiding
+        job=Job.objects.create(
+            fingerprint="hide-src-1",
+            title="React Developer",
+            company="Acme",
+            description="React",
+            location="Remote",
+            mode="Remote",
+            url="https://example.com/jobs/hide-1",
+            source="Remote OK",
+            sources=["Remote OK"],
+            metadata={"applyOptions":[{"publisher":"Remote OK","url":"https://example.com/apply"}]},
+            last_seen=timezone.now(),
+            is_active=True,
+        )
+
+        # Non-admin cannot toggle hide_source_data
+        forbidden=self.c.post("/api/settings/",{"hide_source_data":True},content_type="application/json")
+        self.assertEqual(forbidden.status_code,403)
+
+        # Admin can hide all source website data
+        admin_user=get_user_model().objects.create_user(username="admin@example.com",email="admin@example.com",password="AdminPass12345!",is_staff=True)
+        self.c.force_login(admin_user)
+        toggle_on=self.c.post("/api/settings/",{"hide_source_data":True},content_type="application/json")
+        self.assertEqual(toggle_on.status_code,200)
+        self.assertTrue(toggle_on.json()["hide_source_data"])
+        self.assertTrue(SiteSettings.load().hide_source_data)
+
+        # Session, sources, jobs list, and job detail hide source website data
+        self.assertTrue(self.c.get("/api/session/").json()["hide_source_data"])
+        src_hidden=self.c.get("/api/sources/").json()
+        self.assertTrue(src_hidden["hide_source_data"])
+        self.assertEqual(src_hidden["sources"],[])
+        self.assertEqual(src_hidden["last_run"],[])
+
+        jobs_hidden=self.c.get("/api/jobs/?all=1").json()
+        self.assertEqual(jobs_hidden["items"][0]["source"],"")
+        self.assertEqual(jobs_hidden["items"][0]["sources"],[])
+        self.assertNotIn("applyOptions",jobs_hidden["items"][0])
+
+        detail_hidden=self.c.get(f"/api/jobs/{job.pk}/").json()
+        self.assertEqual(detail_hidden["source"],"")
+        self.assertEqual(detail_hidden["sources"],[])
+        self.assertNotIn("applyOptions",detail_hidden)
+
+        # Admin can turn source data back on
+        toggle_off=self.c.post("/api/settings/",{"hide_source_data":False},content_type="application/json")
+        self.assertEqual(toggle_off.status_code,200)
+        self.assertFalse(toggle_off.json()["hide_source_data"])
+        src_shown=self.c.get("/api/sources/").json()
+        self.assertFalse(src_shown["hide_source_data"])
+        self.assertGreater(len(src_shown["sources"]),0)

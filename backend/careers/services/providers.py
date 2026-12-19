@@ -1,23 +1,42 @@
 """Approved API adapters. No HTML scraping or fabricated jobs."""
-import concurrent.futures,gzip,json,re,html
+import concurrent.futures,gzip,json,re,html,time,random
 from urllib.request import Request,urlopen
 from urllib.parse import urlencode,quote,urlsplit
-from urllib.error import HTTPError
+from urllib.error import HTTPError,URLError
 from .matching import clean,skills,fingerprint
 from .lifecycle import is_job_closed
-def http(url,params=None,data=None,key=None,timeout=9,headers_extra=None):
+RETRYABLE_HTTP={429,500,502,503,504}
+def http(url,params=None,data=None,key=None,timeout=14,headers_extra=None,retries=2):
     if params: url+="?"+urlencode(params)
     headers={"Accept":"application/json","Accept-Encoding":"gzip","User-Agent":"Carrerlyst/2.0 (job search application)"}
     if data is not None: headers["Content-Type"]="application/json"
-    if key: headers["Authorization"]="Bearer "+key
+    if key: headers["Authorization"]="Bearer "+key.strip()
     if headers_extra: headers.update(headers_extra)
-    with urlopen(Request(url,data=json.dumps(data).encode() if data is not None else None,headers=headers),timeout=timeout) as resp:
-        b=resp.read(12*1024*1024+1)
-        if len(b)>12*1024*1024: raise ValueError("Response too large")
-        if (resp.headers.get("Content-Encoding") or "").lower()=="gzip":
-            b=gzip.decompress(b)
-            if len(b)>12*1024*1024: raise ValueError("Response too large")
-        return json.loads(b)
+    payload=json.dumps(data).encode() if data is not None else None
+    last_exc=None
+    for attempt in range(retries+1):
+        try:
+            with urlopen(Request(url,data=payload,headers=headers),timeout=timeout) as resp:
+                b=resp.read(16*1024*1024+1)
+                if len(b)>16*1024*1024: raise ValueError("Response too large")
+                if (resp.headers.get("Content-Encoding") or "").lower()=="gzip":
+                    b=gzip.decompress(b)
+                    if len(b)>16*1024*1024: raise ValueError("Response too large")
+                return json.loads(b)
+        except HTTPError as exc:
+            last_exc=exc
+            if exc.code in RETRYABLE_HTTP and attempt<retries:
+                time.sleep(min(3.0,0.4*(2**attempt)+random.uniform(0.05,0.2)))
+                continue
+            raise
+        except (URLError,TimeoutError,OSError) as exc:
+            last_exc=exc
+            if attempt<retries:
+                time.sleep(min(2.5,0.35*(2**attempt)+random.uniform(0.05,0.2)))
+                continue
+            raise
+    if last_exc: raise last_exc
+    raise ValueError("HTTP request failed")
 def description_text(value):
     text=str(value or "")[:100000]
     for _ in range(3):
@@ -75,9 +94,13 @@ def fetch(c,p):
     if provider=="jobicy":
         # A single supported keyword, not a combined comma-separated query.
         raw_jobs=[]; fetched=False
-        calls=[({"count":100},12)]
-        if role and len(role)>=3: calls.append(({"count":100,"tag":role[:50]},10))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        calls=[({"count":100},14)]
+        industries=opts.get("industries") or []
+        if isinstance(industries,str): industries=[x.strip() for x in industries.split(",") if x.strip()]
+        for ind in list(industries)[:6]:
+            calls.append(({"count":100,"industry":str(ind).strip()[:40]},12))
+        if role and len(role)>=3: calls.append(({"count":100,"tag":role[:50]},12))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(6,len(calls))) as pool:
             futs=[pool.submit(http,"https://jobicy.com/api/jobs",params,timeout=to) for params,to in calls]
             for f in futs:
                 try:
@@ -86,30 +109,32 @@ def fetch(c,p):
                 except Exception: pass
         if not fetched: raise ValueError("Jobicy feed unavailable")
         unique={x.get("url"):x for x in raw_jobs if x.get("url")}
-        out=[row(source,x.get("jobTitle"),x.get("companyName"),x.get("jobGeo"),x.get("url"),x.get("jobDescription") or x.get("jobExcerpt"),"Remote",", ".join(x.get("jobType",[]) if isinstance(x.get("jobType"),list) else [str(x.get("jobType",""))]),x.get("pubDate"),raw=x) for x in unique.values()]
+        out=[row(source,x.get("jobTitle"),x.get("companyName"),x.get("jobGeo") or "Worldwide",x.get("url"),x.get("jobDescription") or x.get("jobExcerpt"),"Remote",", ".join(x.get("jobType",[]) if isinstance(x.get("jobType"),list) else [str(x.get("jobType",""))]),x.get("pubDate"),raw=x) for x in unique.values()]
     elif provider=="arbeitnow":
-        records=[]
-        pool=concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        records=[]; pages=max(1,min(4,int(opts.get("pages",2))))
+        pool=concurrent.futures.ThreadPoolExecutor(max_workers=pages)
         try:
-            f1=pool.submit(http,"https://www.arbeitnow.com/api/job-board-api",timeout=15)
-            f2=pool.submit(http,"https://www.arbeitnow.com/api/job-board-api",{"page":2},timeout=15)
-            data=f1.result()
-            records.extend(data.get("data",[]))
-            if (data.get("links") or {}).get("next"):
+            futs=[pool.submit(http,"https://www.arbeitnow.com/api/job-board-api",{"page":pg} if pg>1 else None,timeout=25,retries=1) for pg in range(1,pages+1)]
+            fetched=False
+            for idx,fut in enumerate(futs):
                 try:
-                    more=f2.result(timeout=12)
-                    records.extend(more.get("data",[]))
-                except Exception: pass
+                    data=fut.result(timeout=28)
+                    batch=data.get("data",[]) if isinstance(data,dict) else []
+                    if batch:
+                        records.extend(batch); fetched=True
+                except Exception:
+                    if idx==0 and not fetched: raise
         finally:
             pool.shutdown(wait=False,cancel_futures=True)
-        out=[row(source,x.get("title"),x.get("company_name"),x.get("location"),x.get("url"),x.get("description"),"Remote" if x.get("remote") else "",", ".join(x.get("job_types",[])),x.get("created_at"),raw=x) for x in records]
+        unique={x.get("url") or x.get("slug"):x for x in records if isinstance(x,dict) and (x.get("url") or x.get("slug"))}
+        out=[row(source,x.get("title"),x.get("company_name"),x.get("location") or ("Remote" if x.get("remote") else ""),x.get("url"),x.get("description"),"Remote" if x.get("remote") else "",", ".join(x.get("job_types",[])),x.get("created_at"),raw=x) for x in unique.values()]
     elif provider=="himalayas":
         records=[]; cursor=None; pages=max(1,min(5,int(opts.get("pages",3))))
         for i in range(pages):
             params={"limit":20}
             if cursor: params["cursor"]=cursor
             try:
-                data=http("https://himalayas.app/jobs/api",params,key=key or None,timeout=9 if i==0 else 6)
+                data=http("https://himalayas.app/jobs/api",params,key=key or None,timeout=14 if i==0 else 10,retries=1)
             except Exception:
                 if i==0: raise
                 break
@@ -121,12 +146,15 @@ def fetch(c,p):
         unique={x.get("guid") or x.get("applicationLink"):x for x in records if isinstance(x,dict) and (x.get("guid") or x.get("applicationLink"))}
         out=[row(source,x.get("title"),x.get("companyName"),", ".join(x.get("locationRestrictions") or []) or "Worldwide",x.get("applicationLink") or x.get("guid"),x.get("description") or x.get("excerpt"),"Remote",x.get("employmentType") or "",x.get("pubDate"),raw=x) for x in unique.values()]
     elif provider=="remoteok":
-        data=http("https://remoteok.com/api",key=key or None,timeout=15)
+        data=http("https://remoteok.com/api",key=key or None,timeout=16)
         records=[x for x in (data if isinstance(data,list) else []) if isinstance(x,dict) and x.get("position")]
         out=[row(source,x.get("position"),x.get("company"),x.get("location") or "Worldwide",x.get("url") or x.get("apply_url"),x.get("description"),"Remote","",x.get("date") or x.get("epoch"),raw=x) for x in records]
     elif provider=="linkedin":
         from .scraper import fetch_linkedin
         out=fetch_linkedin(c,p,row,clean,skills)
+    elif provider=="linkedin_posts":
+        from .scraper import fetch_linkedin_posts
+        out=fetch_linkedin_posts(c,p,row,clean)
     elif provider=="mustakbil":
         from .scraper import fetch_mustakbil
         out=fetch_mustakbil(c,p,row,clean)
@@ -160,23 +188,45 @@ def fetch(c,p):
         out=[row(source,x.get("title"),(x.get("company") or {}).get("display_name"),(x.get("location") or {}).get("display_name"),x.get("redirect_url"),x.get("description"),employment=x.get("contract_time"),posted=x.get("created"),raw=x) for x in data.get("results",[])]
     elif provider in ("greenhouse","lever"):
         boards=opts.get("boards",""); boards=boards.split(",") if isinstance(boards,str) else boards
-        for board in list(boards or [])[:8]:
-            board=str(board).strip()
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",board): continue
-            try:
-                if provider=="greenhouse":
-                    data=http("https://boards-api.greenhouse.io/v1/boards/"+board+"/jobs",{"content":"true"},timeout=6)
-                    out.extend(row(source,x.get("title"),board,(x.get("location") or {}).get("name"),x.get("absolute_url"),x.get("content"),posted=x.get("updated_at"),raw=x) for x in data.get("jobs",[]))
-                else:
-                    data=http("https://api.lever.co/v0/postings/"+board,{"mode":"json"},timeout=6)
-                    out.extend(row(source,x.get("text"),board,(x.get("categories") or {}).get("location"),x.get("hostedUrl"),x.get("descriptionPlain") or x.get("description"),x.get("workplaceType","").title(),(x.get("categories") or {}).get("commitment"),x.get("createdAt"),raw=x) for x in data)
-            except Exception: continue
+        valid_boards=[str(b).strip() for b in list(boards or [])[:10] if re.fullmatch(r"[A-Za-z0-9_-]{1,100}",str(b).strip())]
+        def _fetch_board(board):
+            if provider=="greenhouse":
+                data=http("https://boards-api.greenhouse.io/v1/boards/"+board+"/jobs",{"content":"true"},timeout=12)
+                return [row(source,x.get("title"),board.title(),(x.get("location") or {}).get("name"),x.get("absolute_url"),x.get("content"),posted=x.get("updated_at"),raw=x) for x in data.get("jobs",[])[:100]]
+            data=http("https://api.lever.co/v0/postings/"+board,{"mode":"json"},timeout=12)
+            return [row(source,x.get("text"),board.title(),(x.get("categories") or {}).get("location"),x.get("hostedUrl"),x.get("descriptionPlain") or x.get("description"),x.get("workplaceType","").title(),(x.get("categories") or {}).get("commitment"),x.get("createdAt"),raw=x) for x in data[:100]]
+        if valid_boards:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6,len(valid_boards))) as pool:
+                for fut in [pool.submit(_fetch_board,b) for b in valid_boards]:
+                    try: out.extend(fut.result())
+                    except Exception: continue
         if not out: raise ValueError("No board results; verify employer slugs")
     elif provider=="tavily":
         if not key: raise ValueError("API key not configured")
-        data=http("https://api.tavily.com/search",key=key,data={"query":f"{role or tag} {loc or 'Pakistan'} open job vacancy careers apply","search_depth":"basic","max_results":20,"time_range":"month","include_domains":["pk.indeed.com","indeed.com","pk.linkedin.com","linkedin.com","rozee.pk","mustakbil.com","job-boards.greenhouse.io","boards.greenhouse.io","jobs.lever.co","jobs.ashbyhq.com","myworkdayjobs.com"]})
-        for x in data.get("results",[]):
-            url=x.get("url",""); u=urlsplit(url)
-            if not re.search(r"/(?:jobs?|postings|job|careers?|viewjob|rc/clk)/|jobs\.lever\.co/[^/]+/[^/]+|jobs\.ashbyhq\.com/[^/]+/[^/]+|indeed\.com/viewjob|linkedin\.com/jobs/view/",u.netloc+u.path,re.I): continue
-            out.append(row(source,x.get("title"),"Unconfirmed",loc or "",url,x.get("content"),discovery=True))
-    return [x for x in out if x][:600]
+        clean_key=key.strip()
+        domains=["pk.indeed.com","indeed.com","pk.linkedin.com","linkedin.com","rozee.pk","mustakbil.com","job-boards.greenhouse.io","boards.greenhouse.io","jobs.lever.co","jobs.ashbyhq.com","myworkdayjobs.com","wellfound.com","remoteok.com"]
+        base_q=role or tag or "software engineer"
+        queries=[
+            f"{base_q} {loc or 'Pakistan'} open job vacancy careers apply",
+            f"site:linkedin.com/posts {base_q} internship Pakistan open hiring apply",
+            f"site:linkedin.com/posts {base_q} remote internship open hiring apply",
+        ]
+        if (loc or "").lower()!="remote":
+            queries.append(f"{base_q} remote job hiring apply")
+        seen_urls=set(); succeeded=0; last_err=None
+        for q_text in queries:
+            try:
+                data=http("https://api.tavily.com/search",key=clean_key,data={"api_key":clean_key,"query":q_text,"search_depth":"basic","max_results":20,"time_range":"month","include_domains":domains},timeout=14)
+                succeeded+=1
+                for x in data.get("results",[]):
+                    url=x.get("url",""); u=urlsplit(url)
+                    if not url or url in seen_urls: continue
+                    is_li_post=bool(re.search(r"linkedin\.com/(?:posts|feed/update)/",u.netloc+u.path,re.I))
+                    if not is_li_post and not re.search(r"/(?:jobs?|postings|careers?|viewjob|rc/clk|positions?|openings?)/|jobs\.lever\.co/[^/]+/[^/]+|jobs\.ashbyhq\.com/[^/]+/[^/]+|indeed\.com/viewjob|linkedin\.com/jobs/view/",u.netloc+u.path,re.I): continue
+                    seen_urls.add(url)
+                    emp="Internship" if is_li_post and "intern" in f"{x.get('title','')} {x.get('content','')}".lower() else ""
+                    out.append(row(source,x.get("title"),"LinkedIn Post" if is_li_post else "Unconfirmed",loc or "",url,x.get("content"),employment=emp,discovery=not is_li_post))
+            except Exception as exc:
+                last_err=exc
+        if not succeeded and last_err: raise last_err
+    return [x for x in out if x][:1000]

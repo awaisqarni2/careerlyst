@@ -15,33 +15,50 @@ export const NAV = [
 ];
 
 export const styles = {
+  classic: {
+    name: 'Classic ATS',
+    subtitle: 'Harvard/FAANG single-column',
+    badge: 'Best ATS',
+    layout: 'classic',
+    side: '#ffffff',
+    accent: '#1D3557',
+    ink: '#1D3557',
+  },
   executive: {
-    name: 'Executive Teal',
-    subtitle: 'Deep navy · teal accents',
+    name: 'Executive Sidebar',
+    subtitle: 'Deep navy · teal split',
+    badge: 'Leadership',
+    layout: 'sidebar',
     side: '#10253A',
     accent: '#0F766E',
     ink: '#eaf1f5',
   },
+  modern: {
+    name: 'Modern Banner',
+    subtitle: 'Slate header · emerald flow',
+    badge: 'Tech & SaaS',
+    layout: 'banner',
+    side: '#1E293B',
+    accent: '#10B981',
+    ink: '#f8fafc',
+  },
   editorial: {
     name: 'Editorial Rose',
-    subtitle: 'Soft stone · burgundy',
+    subtitle: 'Warm stone · burgundy split',
+    badge: 'Creative',
+    layout: 'sidebar',
     side: '#ede5df',
     accent: '#8c4451',
     ink: '#403638',
   },
-  classic: {
-    name: 'Classic ATS',
-    subtitle: 'Clean, text-first layout',
-    side: '#fff',
-    accent: '#202c39',
-    ink: '#202c39',
-  },
-  modern: {
-    name: 'Modern Slate',
-    subtitle: 'Charcoal · emerald accents',
-    side: '#1e293b',
-    accent: '#2f7554',
-    ink: '#f1f5f9',
+  swiss: {
+    name: 'Compact Swiss',
+    subtitle: 'High-density 1-page grid',
+    badge: '1-Page Pro',
+    layout: 'swiss',
+    side: '#f8fafc',
+    accent: '#2563EB',
+    ink: '#0f172a',
   },
 };
 

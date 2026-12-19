@@ -43,7 +43,7 @@ class SearchRun(models.Model):
     statuses=models.JSONField(default=list)
     created_at=models.DateTimeField(auto_now_add=True)
 class Integration(models.Model):
-    PROVIDERS=[(x,{"remoteok":"Remote OK","linkedin":"LinkedIn","mustakbil":"Mustakbil (Pakistan)","brightspyre":"BrightSpyre (Pakistan)","jobzpk":"Jobz.pk (Pakistan)","remotive":"Remotive","weworkremotely":"We Work Remotely","workingnomads":"Working Nomads"}.get(x,x.title())) for x in ("openai","groq","gemini","linkedin","mustakbil","brightspyre","jobzpk","remotive","weworkremotely","workingnomads","tavily","jooble","adzuna","greenhouse","lever","jobicy","arbeitnow","himalayas","remoteok","jsearch")]
+    PROVIDERS=[(x,{"remoteok":"Remote OK","linkedin":"LinkedIn","linkedin_posts":"LinkedIn Posts (Internships)","mustakbil":"Mustakbil (Pakistan)","brightspyre":"BrightSpyre (Pakistan)","jobzpk":"Jobz.pk (Pakistan)","remotive":"Remotive","weworkremotely":"We Work Remotely","workingnomads":"Working Nomads"}.get(x,x.title())) for x in ("openai","groq","gemini","linkedin","linkedin_posts","mustakbil","brightspyre","jobzpk","remotive","weworkremotely","workingnomads","tavily","jooble","adzuna","greenhouse","lever","jobicy","arbeitnow","himalayas","remoteok","jsearch")]
     provider=models.CharField(max_length=30,choices=PROVIDERS)
     label=models.CharField(max_length=100)
     model_name=models.CharField(max_length=150,blank=True,help_text="AI model ID; leave blank for job providers")
@@ -57,3 +57,14 @@ class Integration(models.Model):
 class AIUsage(models.Model):
     user=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.CASCADE)
     created_at=models.DateTimeField(auto_now_add=True,db_index=True)
+class SiteSettings(models.Model):
+    hide_source_data=models.BooleanField(default=False,help_text="Hide connected job feed websites and source names across the application.")
+    updated_at=models.DateTimeField(auto_now=True)
+    class Meta:
+        verbose_name="Site settings"
+        verbose_name_plural="Site settings"
+    def __str__(self): return "Site settings"
+    @classmethod
+    def load(cls):
+        obj,_=cls.objects.get_or_create(pk=1)
+        return obj

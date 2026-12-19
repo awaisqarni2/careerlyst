@@ -6,6 +6,8 @@ import {
   Building2,
   Compass,
   Database,
+  Eye,
+  EyeOff,
   Globe2,
   MapPin,
   RefreshCw,
@@ -52,10 +54,11 @@ function writeCachedStats(data) {
   }
 }
 
-function Sources({data, admin, refresh, notify, onSearch}) {
+function Sources({data, admin, hideSources, onToggleHideSources, refresh, notify, onSearch}) {
   const [initialCache] = useState(() => readCachedStats());
   const [stats, setStats] = useState(initialCache?.data || null);
   const [loading, setLoading] = useState(!initialCache?.isFresh);
+  const [togglingSources, setTogglingSources] = useState(false);
 
   async function loadStats(force = false) {
     setLoading(true);
@@ -84,12 +87,29 @@ function Sources({data, admin, refresh, notify, onSearch}) {
     await Promise.all([refresh?.(), loadStats(true)]);
   }
 
+  const sourcesHidden = Boolean(hideSources ?? data?.hide_source_data);
+  const visibleSources = (data?.sources || []).filter(s => {
+    if (s.configured === false) return false;
+    const status = data?.last_run?.find(x => x.source === s.name);
+    if (status?.status === 'unavailable') return false;
+    return true;
+  });
   const totalJobs = stats?.total_active_jobs || 0;
   const topCategory = stats?.categories?.[0];
   const remoteMode = stats?.modes?.find(
     m => m.name.toLowerCase() === 'remote',
   );
-  const activeSourceCount = data?.sources?.length || 0;
+  const activeSourceCount = visibleSources.length;
+
+  async function handleToggleSources(nextHidden) {
+    if (!onToggleHideSources) return;
+    setTogglingSources(true);
+    try {
+      await onToggleHideSources(nextHidden);
+    } finally {
+      setTogglingSources(false);
+    }
+  }
 
   return (
     <div className="stats-page">
@@ -147,15 +167,17 @@ function Sources({data, admin, refresh, notify, onSearch}) {
             <small>Remote-friendly roles</small>
           </div>
         </div>
-        <div className="stats-kpi-card">
-          <div className="stat-icon teal">
-            <Database size={19} />
+        {!sourcesHidden && (
+          <div className="stats-kpi-card">
+            <div className="stat-icon teal">
+              <Database size={19} />
+            </div>
+            <div>
+              <strong>{activeSourceCount}</strong>
+              <small>Connected job feeds</small>
+            </div>
           </div>
-          <div>
-            <strong>{activeSourceCount}</strong>
-            <small>Connected job feeds</small>
-          </div>
-        </div>
+        )}
       </section>
 
       {loading && !stats ? (
@@ -395,59 +417,108 @@ function Sources({data, admin, refresh, notify, onSearch}) {
             </p>
           </section>
 
-          <section className="panel">
-            <div className="stats-panel-head">
-              <div>
-                <h2>Connected live job feeds</h2>
-                <p>
-                  Data sources powering these hiring statistics and search
-                  results.
-                </p>
-              </div>
-              {admin && (
-                <a
-                  className="btn secondary compact"
-                  href="/admin/careers/integration/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Settings2 size={15} />
-                  Manage in Admin
-                </a>
-              )}
-            </div>
-            <div className="source-grid">
-              {data?.sources?.map(s => {
-                const status = data?.last_run?.find(x => x.source === s.name);
-                return (
-                  <div className="source-card" key={s.name}>
-                    <div className="flex justify-between items-center">
-                      <div className="stat-icon teal">
-                        <Globe2 size={18} />
-                      </div>
-                      <Pill
-                        color={
-                          status?.status === 'unavailable' ? 'amber' : 'green'
-                        }
-                      >
-                        {status?.status || 'Configured'}
-                      </Pill>
-                    </div>
-                    <h3>{s.name}</h3>
-                    <p>
-                      {status
-                        ? `${status.count} listings · ${
-                            status.time
-                              ? new Date(status.time).toLocaleString()
-                              : status.reason || 'No successful update'
-                          }${status.status === 'unavailable' && status.time && status.reason ? ` · ${status.reason}` : ''}`
-                        : 'Ready to sync'}
-                    </p>
+          {!sourcesHidden ? (
+            <section className="panel">
+              <div className="stats-panel-head">
+                <div>
+                  <h2>Connected live job feeds</h2>
+                  <p>
+                    Data sources powering these hiring statistics and search
+                    results.
+                  </p>
+                </div>
+                {admin && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      secondary
+                      className="compact"
+                      disabled={togglingSources}
+                      onClick={() => handleToggleSources(true)}
+                    >
+                      <EyeOff size={15} />
+                      Hide all sources
+                    </Button>
+                    <a
+                      className="btn secondary compact"
+                      href="/admin/careers/integration/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Settings2 size={15} />
+                      Manage in Admin
+                    </a>
                   </div>
-                );
-              })}
-            </div>
-          </section>
+                )}
+              </div>
+              {visibleSources.length > 0 ? (
+                <div className="source-grid">
+                  {visibleSources.map(s => {
+                    const status = data?.last_run?.find(x => x.source === s.name);
+                    return (
+                      <div className="source-card" key={s.name}>
+                        <div className="flex justify-between items-center">
+                          <div className="stat-icon teal">
+                            <Globe2 size={18} />
+                          </div>
+                          <Pill color="green">
+                            {status?.status || 'Configured'}
+                          </Pill>
+                        </div>
+                        <h3>{s.name}</h3>
+                        <p>
+                          {status
+                            ? `${status.count || s.active_jobs || 0} listings · ${
+                                status.time
+                                  ? new Date(status.time).toLocaleString()
+                                  : status.reason || 'Ready to sync'
+                              }`
+                            : s.active_jobs
+                              ? `${s.active_jobs} active listings · Ready to sync`
+                              : 'Ready to sync'}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="small-muted">
+                  No active job feeds are currently available.
+                </p>
+              )}
+            </section>
+          ) : admin ? (
+            <section className="panel">
+              <div className="stats-panel-head">
+                <div>
+                  <h2>Connected live job feeds</h2>
+                  <p>
+                    Source website data is currently hidden across the
+                    application.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    secondary
+                    className="compact"
+                    disabled={togglingSources}
+                    onClick={() => handleToggleSources(false)}
+                  >
+                    <Eye size={15} />
+                    Show source data
+                  </Button>
+                  <a
+                    className="btn secondary compact"
+                    href="/admin/careers/sitesettings/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Settings2 size={15} />
+                    Manage in Admin
+                  </a>
+                </div>
+              </div>
+            </section>
+          ) : null}
         </>
       )}
     </div>

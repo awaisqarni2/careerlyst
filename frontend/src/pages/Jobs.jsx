@@ -61,10 +61,11 @@ function relativeTime(iso) {
   return months === 1 ? '1 month ago' : `${months} months ago`;
 }
 
-function JobCard({job, onSave, onOpen, onBuild, guest}) {
+function JobCard({job, onSave, onOpen, onBuild, guest, hideSources}) {
   const isNew = job.posted && Date.now() - Date.parse(job.posted) < 48 * 3600000;
-  const sourceLabel =
-    job.sources?.filter(s => s !== 'JSearch').join(' · ') || job.source || '';
+  const sourceLabel = hideSources
+    ? ''
+    : job.sources?.filter(s => s !== 'JSearch').join(' · ') || job.source || '';
   const postedLabel = relativeTime(job.posted);
 
   return (
@@ -185,6 +186,7 @@ function Jobs({
   change,
   sourceData,
   sourceRefresh,
+  hideSources = false,
   guest = false,
   preset = null,
 }) {
@@ -194,6 +196,7 @@ function Jobs({
   const [seniority, SR] = useState('');
   const [employment, EM] = useState('');
   const [dateRange, DR] = useState('');
+  const [sortBy, setSortBy] = useState('');
   const [page, P] = useState(1);
   const [results, R] = useState({items: [], total: 0, pages: 1});
   const [loading, L] = useState(true);
@@ -219,15 +222,17 @@ function Jobs({
   const [detailError, DE] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [draftFilters, setDraftFilters] = useState({
+    sort: '',
     source: '',
     mode: '',
     seniority: '',
     employment: '',
     dateRange: '',
-    forMe: !saved && !preset && ready,
   });
 
   const browsing = !forMe || !ready;
+  const defaultSort = !saved && !browsing ? 'best_match' : 'latest';
+  const effectiveSort = sortBy || defaultSort;
   const profileLoc = parseProfileLocation(profile);
   const effectiveUserLoc = profileLoc || detectedLoc;
 
@@ -238,12 +243,13 @@ function Jobs({
   }, [ready, saved, preset]);
 
   useEffect(() => {
-    if (!browsing && !profileLoc && !detectedLoc) {
+    if ((!browsing || effectiveSort === 'nearby') && !profileLoc && !detectedLoc) {
       detectUserLocation();
     }
-  }, [browsing, profileLoc?.label, detectedLoc?.label]);
+  }, [browsing, effectiveSort, profileLoc?.label, detectedLoc?.label]);
 
   const activeFilterCount = [
+    sortBy && sortBy !== defaultSort ? sortBy : '',
     source,
     mode,
     seniority,
@@ -277,6 +283,7 @@ function Jobs({
 
   function openFilterDrawer() {
     setDraftFilters({
+      sort: effectiveSort,
       source,
       mode,
       seniority,
@@ -287,6 +294,8 @@ function Jobs({
   }
 
   function applyDraftFilters() {
+    const chosenSort = draftFilters.sort || defaultSort;
+    setSortBy(chosenSort === defaultSort ? '' : chosenSort);
     F(draftFilters.source);
     M(draftFilters.mode);
     SR(draftFilters.seniority);
@@ -294,16 +303,21 @@ function Jobs({
     DR(draftFilters.dateRange);
     P(1);
     setFilterOpen(false);
+    if (chosenSort === 'nearby' && !profileLoc && !detectedLoc) {
+      detectUserLocation();
+    }
   }
 
   function discardFilters() {
     setDraftFilters({
+      sort: '',
       source: '',
       mode: '',
       seniority: '',
       employment: '',
       dateRange: '',
     });
+    setSortBy('');
     F('');
     M('');
     SR('');
@@ -336,6 +350,7 @@ function Jobs({
     EM('');
     DR('');
     F('');
+    setSortBy('');
     setForMe(false);
     P(1);
   }, [preset?._ts]);
@@ -450,11 +465,15 @@ function Jobs({
         employment,
         date: dateRange,
         source,
+        sort: sortBy,
         all: browsing ? '1' : '0',
         saved: saved ? '1' : '0',
         page: String(page),
       });
-      if (!browsing && !country.trim() && effectiveUserLoc) {
+      if (
+        ((!browsing && !country.trim()) || effectiveSort === 'nearby') &&
+        effectiveUserLoc
+      ) {
         if (effectiveUserLoc.city) params.set('user_city', effectiveUserLoc.city);
         if (effectiveUserLoc.region) params.set('user_region', effectiveUserLoc.region);
         if (effectiveUserLoc.country) params.set('user_country', effectiveUserLoc.country);
@@ -502,6 +521,7 @@ function Jobs({
     seniority,
     employment,
     dateRange,
+    sortBy,
     saved,
     page,
     source,
@@ -558,6 +578,7 @@ function Jobs({
         onBuild={onBuild}
         onSave={save}
         guest={guest}
+        hideSources={hideSources}
       />
     );
   }
@@ -588,17 +609,31 @@ function Jobs({
             <span>
               {' '}
               ·{' '}
-              {browsing
-                ? activeCountry
-                  ? `filtered to ${activeCountry}`
-                  : 'newest first · Pakistan & global'
-                : activeCountry
-                  ? `matched to your profile · ${activeCountry}`
-                  : locating
-                    ? 'matched to your profile · detecting your location…'
-                    : nearLabel
-                      ? `matched to your profile · near ${nearLabel} & remote`
-                      : 'matched to your profile · Pakistan & remote'}
+              {sortBy === 'nearby'
+                ? locating
+                  ? 'sorted by nearby · detecting your location…'
+                  : nearLabel
+                    ? `sorted by nearby · ${nearLabel}`
+                    : 'sorted by nearby · Pakistan & remote'
+                : sortBy === 'latest'
+                  ? activeCountry
+                    ? `sorted by latest · ${activeCountry}`
+                    : 'sorted by latest'
+                  : sortBy === 'best_match'
+                    ? activeCountry
+                      ? `sorted by best match · ${activeCountry}`
+                      : 'sorted by best match'
+                    : browsing
+                      ? activeCountry
+                        ? `filtered to ${activeCountry}`
+                        : 'newest first · Pakistan & global'
+                      : activeCountry
+                        ? `matched to your profile · ${activeCountry}`
+                        : locating
+                          ? 'matched to your profile · detecting your location…'
+                          : nearLabel
+                            ? `matched to your profile · near ${nearLabel} & remote`
+                            : 'matched to your profile · Pakistan & remote'}
             </span>
           )}
         </p>
@@ -776,6 +811,41 @@ function Jobs({
 
         <div className="filter-drawer-body">
           <section className="filter-section">
+            <h3>Sort by</h3>
+            <div
+              className="filter-segmented cols-3"
+              role="group"
+              aria-label="Sort jobs by"
+            >
+              {[
+                ['latest', 'Latest'],
+                ['best_match', 'Best match'],
+                ['nearby', 'Nearby'],
+              ].map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={
+                    'filter-seg-btn ' +
+                    ((draftFilters.sort || defaultSort) === val ? 'active' : '')
+                  }
+                  aria-pressed={(draftFilters.sort || defaultSort) === val}
+                  onClick={() =>
+                    setDraftFilters(prev => ({...prev, sort: val}))
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {(draftFilters.sort || defaultSort) === 'best_match' && !ready && (
+              <p className="filter-hint">
+                Complete your profile for personalized match ranking.
+              </p>
+            )}
+          </section>
+
+          <section className="filter-section">
             <h3>Work mode</h3>
             <div className="filter-segmented" role="group" aria-label="Work mode">
               {[
@@ -875,43 +945,46 @@ function Jobs({
             </div>
           </section>
 
-          <section className="filter-section">
-            <h3>Job source</h3>
-            <div className="filter-radio-list filter-radio-grid">
-              {[
-                ['', 'All sources'],
-                ...(sourceData?.sources?.length
-                  ? sourceData.sources.map(s => [s.name, s.name])
-                  : [
-                      ['LinkedIn', 'LinkedIn'],
-                      ['Mustakbil (Pakistan)', 'Mustakbil (Pakistan)'],
-                      ['BrightSpyre (Pakistan)', 'BrightSpyre (Pakistan)'],
-                      ['Jobz.pk (Pakistan)', 'Jobz.pk (Pakistan)'],
-                      ['Remotive', 'Remotive'],
-                      ['We Work Remotely', 'We Work Remotely'],
-                      ['Working Nomads', 'Working Nomads'],
-                      ['Himalayas', 'Himalayas'],
-                      ['Jobicy', 'Jobicy'],
-                      ['Remote OK', 'Remote OK'],
-                      ['Arbeitnow', 'Arbeitnow'],
-                      ['Indeed', 'Indeed'],
-                      ['JSearch', 'JSearch'],
-                    ]),
-              ].map(([val, label]) => (
-                <label key={label} className="filter-radio-item">
-                  <input
-                    type="radio"
-                    name="filter-source"
-                    checked={draftFilters.source === val}
-                    onChange={() =>
-                      setDraftFilters(prev => ({...prev, source: val}))
-                    }
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-          </section>
+          {!hideSources && (
+            <section className="filter-section">
+              <h3>Job source</h3>
+              <div className="filter-radio-list filter-radio-grid">
+                {[
+                  ['', 'All sources'],
+                  ...(sourceData?.sources?.length
+                    ? sourceData.sources.map(s => [s.name, s.name])
+                    : [
+                        ['LinkedIn', 'LinkedIn'],
+                        ['LinkedIn Posts (Internships)', 'LinkedIn Posts (Internships)'],
+                        ['Mustakbil (Pakistan)', 'Mustakbil (Pakistan)'],
+                        ['BrightSpyre (Pakistan)', 'BrightSpyre (Pakistan)'],
+                        ['Jobz.pk (Pakistan)', 'Jobz.pk (Pakistan)'],
+                        ['Remotive', 'Remotive'],
+                        ['We Work Remotely', 'We Work Remotely'],
+                        ['Working Nomads', 'Working Nomads'],
+                        ['Himalayas', 'Himalayas'],
+                        ['Jobicy', 'Jobicy'],
+                        ['Remote OK', 'Remote OK'],
+                        ['Arbeitnow', 'Arbeitnow'],
+                        ['Indeed', 'Indeed'],
+                        ['JSearch', 'JSearch'],
+                      ]),
+                ].map(([val, label]) => (
+                  <label key={label} className="filter-radio-item">
+                    <input
+                      type="radio"
+                      name="filter-source"
+                      checked={draftFilters.source === val}
+                      onChange={() =>
+                        setDraftFilters(prev => ({...prev, source: val}))
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
 
         <div className="filter-drawer-footer">
@@ -994,6 +1067,7 @@ function Jobs({
                   onOpen={open}
                   onBuild={onBuild}
                   guest={guest}
+                  hideSources={hideSources}
                 />
               ))}
             </div>
@@ -1088,19 +1162,21 @@ function Jobs({
                   </small>
                 </div>
               </div>
-              <button
-                type="button"
-                className="rail-stat clickable"
-                onClick={() => change('sources')}
-              >
-                <div className="stat-icon violet">
-                  <Database size={19} />
-                </div>
-                <div>
-                  <strong>{sourceData?.sources?.length || 0}</strong>
-                  <small>Live job sources</small>
-                </div>
-              </button>
+              {!hideSources && (
+                <button
+                  type="button"
+                  className="rail-stat clickable"
+                  onClick={() => change('sources')}
+                >
+                  <div className="stat-icon violet">
+                    <Database size={19} />
+                  </div>
+                  <div>
+                    <strong>{sourceData?.sources?.length || 0}</strong>
+                    <small>Live job sources</small>
+                  </div>
+                </button>
+              )}
               <button
                 type="button"
                 className="rail-stat clickable"

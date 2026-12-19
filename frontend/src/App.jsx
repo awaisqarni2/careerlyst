@@ -27,6 +27,7 @@ function App() {
   const [target, T] = useState(null);
   const [jobPreset, setJobPreset] = useState(null);
   const [sources, D] = useState(null);
+  const [hideSources, setHideSources] = useState(false);
   const [toast, N] = useState(null);
   const [menu, M] = useState(false);
   const [guest, U] = useState(() => /^#job\//.test(location.hash));
@@ -41,6 +42,7 @@ function App() {
     try {
       const s = await api('session/');
       S(s.user);
+      setHideSources(Boolean(s.hide_source_data));
       if (s.user) {
         const p = await api('profile/');
         P(p);
@@ -51,7 +53,11 @@ function App() {
             : 'profile',
         );
         U(false);
-        D(await api('sources/'));
+        const src = await api('sources/');
+        D(src);
+        if (typeof src?.hide_source_data === 'boolean') {
+          setHideSources(src.hide_source_data);
+        }
       }
     } catch (e) {
       notify(e.message, 'error');
@@ -87,7 +93,29 @@ function App() {
 
   async function sourceRefresh() {
     try {
-      D(await api('sources/'));
+      const src = await api('sources/');
+      D(src);
+      if (typeof src?.hide_source_data === 'boolean') {
+        setHideSources(src.hide_source_data);
+      }
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  }
+
+  async function toggleHideSources(nextHidden) {
+    try {
+      const res = await api('settings/', {
+        method: 'POST',
+        body: JSON.stringify({hide_source_data: Boolean(nextHidden)}),
+      });
+      setHideSources(Boolean(res.hide_source_data));
+      await sourceRefresh();
+      notify(
+        res.hide_source_data
+          ? 'All source website data is now hidden.'
+          : 'Connected job feed sources are now visible.',
+      );
     } catch (e) {
       notify(e.message, 'error');
     }
@@ -200,6 +228,7 @@ function App() {
               profile={{}}
               guest
               saved={false}
+              hideSources={hideSources}
               notify={notify}
               onBuild={build}
               change={() => U(false)}
@@ -283,18 +312,20 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <button
-            type="button"
-            className="sidebar-status"
-            onClick={() => change('sources')}
-          >
-            <i />
-            <span>
-              {activeSourceCount > 0
-                ? `${activeSourceCount} live job sources`
-                : 'Job sources'}
-            </span>
-          </button>
+          {!hideSources && (
+            <button
+              type="button"
+              className="sidebar-status"
+              onClick={() => change('sources')}
+            >
+              <i />
+              <span>
+                {activeSourceCount > 0
+                  ? `${activeSourceCount} live job sources`
+                  : 'Job sources'}
+              </span>
+            </button>
+          )}
 
           <ThemeSwitcher />
 
@@ -371,6 +402,7 @@ function App() {
               profile={profile}
               sourceData={sources}
               sourceRefresh={sourceRefresh}
+              hideSources={hideSources}
               notify={notify}
               onBuild={build}
               change={change}
@@ -396,6 +428,8 @@ function App() {
             <Sources
               data={sources}
               admin={session.admin}
+              hideSources={hideSources}
+              onToggleHideSources={toggleHideSources}
               refresh={sourceRefresh}
               notify={notify}
               onSearch={searchJobs}

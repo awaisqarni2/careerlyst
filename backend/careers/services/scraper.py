@@ -2,6 +2,7 @@
 
 Covers:
 - LinkedIn (public guest job API: Pakistan cities, Remote, Internships, and role-targeted searches)
+- LinkedIn Posts (web search for public LinkedIn posts announcing open Pakistan & Remote internships)
 - Mustakbil (Pakistan)
 - BrightSpyre (Pakistan)
 - Jobz.pk (Pakistan)
@@ -21,6 +22,7 @@ import random
 import re
 import threading
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -357,8 +359,10 @@ def fetch_linkedin(c, p, row, clean, skills):
         queries.append((role, location, 0, mode_extra))
         queries.append((role, location, 10, mode_extra))
         queries.append((role, location, 20, mode_extra))
+        queries.append((role, location, 30, mode_extra))
         # Always include Remote opportunities for the user's role
         queries.append((role, "Pakistan", 0, {**fresh, "f_WT": "2"}))
+        queries.append((role, "Worldwide", 0, {**fresh, "f_WT": "2"}))
         # Always include Internships for the user's role / Pakistan
         if emp_pref == "internship" or "intern" in role.lower():
             queries.append((role, location, 0, {**fresh, "f_E": "1"}))
@@ -370,12 +374,16 @@ def fetch_linkedin(c, p, row, clean, skills):
         # Add skill-based query if user has concrete technical skills
         if top_skills:
             queries.append((" ".join(top_skills), "Pakistan", 0, dict(fresh)))
+            queries.append((" ".join(top_skills), "Worldwide", 0, {**fresh, "f_WT": "2"}))
     else:
         # Broad Pakistan-wide coverage: major cities + tech + remote + internships
         queries.extend([
             ("", "Pakistan", 0, dict(fresh)),
             ("", "Pakistan", 10, dict(fresh)),
+            ("", "Pakistan", 20, dict(fresh)),
             ("Software Engineer", "Pakistan", 0, dict(fresh)),
+            ("Software Engineer", "Pakistan", 10, dict(fresh)),
+            ("Developer", "Pakistan", 0, dict(fresh)),
             ("Intern", "Pakistan", 0, {**fresh, "f_E": "1"}),
             ("", "Lahore, Pakistan", 0, dict(fresh)),
             ("", "Karachi, Pakistan", 0, dict(fresh)),
@@ -422,7 +430,7 @@ def fetch_linkedin(c, p, row, clean, skills):
     if not succeeded:
         raise ValueError("LinkedIn public job feed temporarily unavailable")
 
-    # Deduplicate by job_id or url, keeping up to 60 fresh listings
+    # Deduplicate by job_id or url, keeping up to 120 fresh listings
     unique = {}
     for card in raw_cards:
         key = card["job_id"] or card["url"]
@@ -434,7 +442,7 @@ def fetch_linkedin(c, p, row, clean, skills):
                 unique[key]["hint_mode"] = card["hint_mode"]
             if card.get("hint_emp") and not unique[key].get("hint_emp"):
                 unique[key]["hint_emp"] = card["hint_emp"]
-    cards_list = list(unique.values())[:60]
+    cards_list = list(unique.values())[:120]
 
     # Enrich top listings with full job descriptions & criteria in parallel
     details = {}
@@ -695,6 +703,8 @@ def fetch_brightspyre(c, p, row, clean):
         ("https://www.brightspyre.com/jobs", None),
         ("https://www.brightspyre.com/jobs", {"page": 2}),
         ("https://www.brightspyre.com/jobs", {"page": 3}),
+        ("https://www.brightspyre.com/jobs", {"page": 4}),
+        ("https://www.brightspyre.com/jobs", {"page": 5}),
     ]
     if role and len(role) >= 2:
         urls.append(("https://www.brightspyre.com/jobs", {"search": role}))
@@ -947,13 +957,32 @@ def _parse_wwr_rss(xml_text):
 
 def fetch_weworkremotely(c, p, row, clean):
     source = c.get("label") or "We Work Remotely"
-    xml_text = _fetch_xml("https://weworkremotely.com/remote-jobs.rss", timeout=12)
-    items = _parse_wwr_rss(xml_text)
-    if not items:
+    feeds = [
+        "https://weworkremotely.com/remote-jobs.rss",
+        "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
+        "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
+        "https://weworkremotely.com/categories/remote-design-jobs.rss",
+        "https://weworkremotely.com/categories/remote-product-jobs.rss",
+    ]
+    items = []
+    succeeded = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(feeds)) as pool:
+        futs = [pool.submit(_fetch_xml, u, None, 14) for u in feeds]
+        for fut in futs:
+            try:
+                xml_text = fut.result()
+                items.extend(_parse_wwr_rss(xml_text))
+                succeeded += 1
+            except Exception as exc:
+                logger.debug("We Work Remotely RSS feed failed: %s", exc)
+                continue
+    if not succeeded or not items:
         raise ValueError("We Work Remotely RSS feed returned no listings")
 
+    unique = {x["url"]: x for x in items if x.get("url")}
     out = []
-    for item in items[:100]:
+    for item in list(unique.values())[:350]:
         raw_meta = {
             "applyUrl": item["url"],
             "category": item["category"],
@@ -991,7 +1020,7 @@ def fetch_workingnomads(c, p, row, clean):
         raise ValueError("Working Nomads feed returned no listings")
 
     out = []
-    for x in records[:100]:
+    for x in records[:300]:
         if not isinstance(x, dict) or not x.get("url"):
             continue
         loc = clean(x.get("location")) or "Worldwide"
@@ -1020,5 +1049,317 @@ def fetch_workingnomads(c, p, row, clean):
         if _is_pakistan_location(r["location"]):
             r["metadata"]["providerCountry"] = "pk"
         r["metadata"]["provider"] = "workingnomads"
+        out.append(r)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 8. LinkedIn Posts Web Search (Pakistan & Remote Open Internships)
+# ---------------------------------------------------------------------------
+
+_PK_CITY_LABELS = (
+    ("islamabad", "Islamabad, Pakistan"),
+    ("rawalpindi", "Rawalpindi, Pakistan"),
+    ("lahore", "Lahore, Pakistan"),
+    ("karachi", "Karachi, Pakistan"),
+    ("faisalabad", "Faisalabad, Pakistan"),
+    ("multan", "Multan, Pakistan"),
+    ("peshawar", "Peshawar, Pakistan"),
+    ("quetta", "Quetta, Pakistan"),
+    ("sialkot", "Sialkot, Pakistan"),
+    ("gujranwala", "Gujranwala, Pakistan"),
+    ("hyderabad", "Hyderabad, Pakistan"),
+    ("abbottabad", "Abbottabad, Pakistan"),
+    ("bahawalpur", "Bahawalpur, Pakistan"),
+    ("sargodha", "Sargodha, Pakistan"),
+    ("gujrat", "Gujrat, Pakistan"),
+    ("mardan", "Mardan, Pakistan"),
+    ("mirpur", "Mirpur, Pakistan"),
+    ("gilgit", "Gilgit, Pakistan"),
+    ("pakistan", "Pakistan"),
+)
+
+_INTERN_MENTION_RE = re.compile(r"\b(intern|interns|internship|internships|trainee|apprenticeship)\b", re.I)
+
+_INTERN_OPEN_SIGNAL_RE = re.compile(
+    r"\b("
+    r"hiring|we(?:'|’)?re\s+hiring|we\s+are\s+hiring|"
+    r"open|opens|opening|openings|now\s+open|"
+    r"apply|apply\s+now|applications?\s+(?:are\s+)?(?:now\s+)?open|accepting\s+applications?|"
+    r"looking\s+for|seeking|recruiting|opportunity|opportunities|"
+    r"positions?\s+available|vacanc(?:y|ies)|join\s+our\s+team|"
+    r"registration\s+open|paid\s+intern(?:ship)?|unpaid\s+intern(?:ship)?|"
+    r"leading\s+to\s+job|send\s+your\s+(?:cv|resume)|drop\s+your\s+(?:cv|resume)|"
+    r"google\s+form|share\s+your\s+(?:cv|resume)|summer\s+internship|winter\s+internship|spring\s+internship"
+    r")\b",
+    re.I,
+)
+
+_INTERN_EXCLUDE_RE = re.compile(
+    r"\b("
+    r"completed\s+my|successfully\s+completed|finished\s+my|concluded\s+my|"
+    r"wrapping\s+up\s+my|my\s+internship\s+(?:experience|journey|at)|"
+    r"i(?:'|’)?m\s+(?:happy|excited|thrilled|glad|delighted|pleased)\s+to\s+share\s+that\s+i|"
+    r"i\s+am\s+(?:happy|excited|thrilled|glad|delighted|pleased)\s+to\s+share\s+that\s+i|"
+    r"starting\s+a\s+new\s+position|started\s+a\s+new\s+position|"
+    r"grateful\s+for\s+the\s+opportunity\s+to\s+intern|"
+    r"ranked\s+as\s+a\s+top|ph\.?d\.?\s+in"
+    r")\b",
+    re.I,
+)
+
+
+def _normalize_post_text(value):
+    text = html.unescape(str(value or ""))
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"\s*[-|]\s*LinkedIn\s*$", "", text, flags=re.I)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _is_open_internship_post(text, source_url=""):
+    if source_url and "linkedin.com" not in source_url.lower():
+        return False
+    norm = _normalize_post_text(text)
+    if len(norm) < 18:
+        return False
+    if not _INTERN_MENTION_RE.search(norm):
+        return False
+    if _INTERN_EXCLUDE_RE.search(norm):
+        return False
+    return bool(_INTERN_OPEN_SIGNAL_RE.search(norm))
+
+
+def _extract_post_location_and_mode(text, default_scope="pakistan"):
+    low = text.lower()
+    is_remote = bool(re.search(r"\b(remote|virtual|work\s+from\s+home|wfh|worldwide|anywhere|online\s+internship)\b", low))
+    is_hybrid = bool(re.search(r"\bhybrid\b", low))
+    is_onsite = bool(re.search(r"\b(on-?site|on\s+site|in-?office)\b", low))
+
+    mode = "Remote" if is_remote else "Hybrid" if is_hybrid else "On-site" if is_onsite else ""
+    location = ""
+    for needle, label in _PK_CITY_LABELS:
+        if re.search(rf"\b{re.escape(needle)}\b", low):
+            location = label
+            break
+
+    if not location:
+        if is_remote or default_scope == "remote":
+            location = "Worldwide"
+            if not mode:
+                mode = "Remote"
+        else:
+            location = "Pakistan"
+    elif is_remote and not mode:
+        mode = "Remote"
+    return location, mode
+
+
+def _extract_post_company(text):
+    patterns = (
+        r"\b(?:at|with)\s+([A-Z][A-Za-z0-9&.\-']+(?:\s+[A-Z][A-Za-z0-9&.\-']+){0,3})",
+        r"\b([A-Z][A-Za-z0-9&.\-']+(?:\s+[A-Z][A-Za-z0-9&.\-']+){0,2})\s+(?:is\s+hiring|is\s+looking\s+for|is\s+excited\s+to\s+announce|is\s+seeking)",
+        r"\bbrand\s+([A-Z][A-Za-z0-9&.\-']+)",
+    )
+    bad = {"We", "Our", "The", "Apply", "Hiring", "Location", "Remote", "Pakistan", "Intern", "Internship", "Fresh", "Now", "Open", "Spring", "Summer", "Winter"}
+    for pat in patterns:
+        m = re.search(pat, text)
+        if m:
+            cand = re.sub(r"[\s,.:;|!\-–—]+$", "", m.group(1)).strip()
+            first = cand.split()[0] if cand else ""
+            if cand and len(cand) >= 2 and first not in bad:
+                return cand[:120]
+    return "LinkedIn Post"
+
+
+def _extract_post_title(text):
+    # Strip leading decorative emojis / hashtags like "📢 #Hiring WE ARE HIRING!"
+    t = re.sub(r"^[^\wA-Za-z0-9]+", "", text).strip()
+    t = re.sub(r"^(?:#[A-Za-z0-9_]+\s*)+", "", t).strip()
+    t = re.sub(r"^(?:we\s+are\s+hiring[!:\s|-]*|we(?:'|’)re\s+hiring[!:\s|-]*|hiring[!:\s|-]*)", "", t, flags=re.I).strip()
+    # Cut before long post body markers
+    t = re.split(
+        r"(?:\s+Apply\s+through|\s+Responsibilities\b|\s+Location\s*:|\s+If\s+you\s+|\s+We\s+are\s+looking\s+for|\s+Complete\s+real-world|\s+https?://)",
+        t,
+        maxsplit=1,
+        flags=re.I,
+    )[0].strip()
+    # Keep first sentence if still long
+    if len(t) > 110:
+        sent = re.split(r"(?<=[.!?\u2014])\s+", t, maxsplit=1)[0].strip()
+        if len(sent) >= 18:
+            t = sent
+    t = re.sub(r"[\s\-–—|:;,]+$", "", t).strip()
+    if len(t) > 115:
+        t = t[:112].rsplit(" ", 1)[0].strip() + "..."
+    if not t:
+        t = text[:110].strip()
+    if "intern" not in t.lower() and "trainee" not in t.lower():
+        t = f"{t} (Internship)"
+    return t[:200]
+
+
+def _parse_linkedin_posts_rss(xml_text, default_scope="pakistan"):
+    items = []
+    root = ET.fromstring(xml_text)
+    for item in root.findall(".//item"):
+        raw_title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        pub_date = (item.findtext("pubDate") or "").strip()
+        src_el = item.find("source")
+        src_url = (src_el.get("url") if src_el is not None else "") or ""
+
+        if not raw_title or not link:
+            continue
+        if not _is_open_internship_post(raw_title, src_url):
+            continue
+
+        norm_text = _normalize_post_text(raw_title)
+        title = _extract_post_title(norm_text)
+        company = _extract_post_company(norm_text)
+        location, mode = _extract_post_location_and_mode(norm_text, default_scope=default_scope)
+        posted = _parse_rfc2822_date(pub_date)
+
+        # Extract any direct application link or email embedded in the post text
+        ext_links = [
+            u.rstrip(".,;:!?)")
+            for u in re.findall(r"https?://[^\s<>\"']+", norm_text)
+            if "news.google.com" not in u.lower()
+        ]
+        apply_options = [{"title": "View LinkedIn Post", "url": link}]
+        for u in ext_links[:2]:
+            apply_options.append({"title": "Direct Link in Post", "url": u})
+
+        desc_lines = [
+            norm_text,
+            "",
+            f"Discovered via LinkedIn Post Web Search ({location}{' · ' + mode if mode else ''}).",
+            "Open the LinkedIn post to view full details, recruiter contact, and application instructions.",
+        ]
+        items.append({
+            "title": title,
+            "company": company,
+            "location": location,
+            "url": link,
+            "mode": mode,
+            "employment": "Internship",
+            "posted": posted,
+            "description": "\n".join(desc_lines),
+            "apply_options": apply_options,
+            "norm_key": re.sub(r"[^a-z0-9]+", "", norm_text.lower())[:90],
+        })
+    return items
+
+
+def fetch_linkedin_posts(c, p, row, clean):
+    """Web-search public LinkedIn posts announcing open internships in Pakistan & Remote."""
+    source = c.get("label") or "LinkedIn Posts (Internships)"
+    role = clean(p.get("role"))[:60] if p else ""
+
+    # Tuple format: (query, default_scope, gl, ceid)
+    queries = [
+        (
+            'site:linkedin.com/posts ("internship" OR "internships") ("open" OR "hiring" OR "apply now" OR "applications open" OR "looking for interns") (Pakistan OR Lahore OR Karachi OR Islamabad) when:15d',
+            "pakistan",
+            "PK",
+            "PK:en",
+        ),
+        (
+            'site:linkedin.com/posts ("intern" OR "internship") ("we are hiring" OR "we\'re hiring" OR "paid internship" OR "summer internship" OR "leading to job") (Pakistan OR Lahore OR Karachi OR Islamabad OR Rawalpindi OR Faisalabad OR Peshawar OR Multan) when:15d',
+            "pakistan",
+            "PK",
+            "PK:en",
+        ),
+        (
+            'site:linkedin.com/posts ("remote internship" OR "virtual internship" OR "work from home internship") ("open" OR "hiring" OR "apply" OR "applications open") when:15d',
+            "remote",
+            "US",
+            "US:en",
+        ),
+        (
+            'site:linkedin.com/posts ("internship" OR "intern") "remote" ("we are hiring" OR "we\'re hiring" OR "applications are open" OR "internships open") when:15d',
+            "remote",
+            "US",
+            "US:en",
+        ),
+    ]
+    if role and len(role) >= 3:
+        queries.append((
+            f'site:linkedin.com/posts "{role}" ("intern" OR "internship") ("open" OR "hiring" OR "apply") (Pakistan OR remote) when:15d',
+            "pakistan",
+            "PK",
+            "PK:en",
+        ))
+
+    def _run_query(q_text, scope, gl, ceid):
+        xml_text = _fetch_xml(
+            "https://news.google.com/rss/search",
+            params={"q": q_text, "hl": f"en-{gl}", "gl": gl, "ceid": ceid},
+            timeout=12,
+        )
+        return _parse_linkedin_posts_rss(xml_text, default_scope=scope)
+
+    found = []
+    succeeded = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, len(queries))) as pool:
+        futs = [pool.submit(_run_query, q, sc, gl, ceid) for q, sc, gl, ceid in queries]
+        for fut in futs:
+            try:
+                found.extend(fut.result())
+                succeeded += 1
+            except Exception as exc:
+                logger.debug("LinkedIn posts web search failed: %s", exc)
+                continue
+
+    if not succeeded:
+        raise ValueError("LinkedIn posts web search temporarily unavailable")
+
+    # Deduplicate by normalized post text and URL, balancing Pakistan & Remote posts
+    unique_pk = {}
+    unique_remote = {}
+    for item in found:
+        dedup_key = item["norm_key"] or item["url"]
+        if dedup_key in unique_pk or dedup_key in unique_remote:
+            continue
+        if item["mode"] == "Remote" and not _is_pakistan_location(item["location"]):
+            unique_remote[dedup_key] = item
+        else:
+            unique_pk[dedup_key] = item
+
+    # Interleave Pakistan and global Remote internship posts so both are always well represented
+    pk_list = list(unique_pk.values())[:80]
+    rem_list = list(unique_remote.values())[:60]
+    balanced = []
+    for i in range(max(len(pk_list), len(rem_list))):
+        if i < len(pk_list):
+            balanced.append(pk_list[i])
+        if i < len(rem_list):
+            balanced.append(rem_list[i])
+
+    out = []
+    for item in balanced[:140]:
+        raw_meta = {
+            "applyUrl": item["url"],
+            "applyOptions": item["apply_options"],
+            "tags": ["LinkedIn Post", "Internship"],
+        }
+        r = row(
+            source,
+            item["title"],
+            item["company"],
+            item["location"],
+            item["url"],
+            item["description"],
+            item["mode"],
+            item["employment"],
+            item["posted"],
+            raw=raw_meta,
+        )
+        if not r:
+            continue
+        if _is_pakistan_location(r["location"]):
+            r["metadata"]["providerCountry"] = "pk"
+        r["metadata"]["provider"] = "linkedin_posts"
+        r["metadata"]["postType"] = "linkedin_post"
+        r["metadata"]["applyOptions"] = item["apply_options"]
         out.append(r)
     return out
