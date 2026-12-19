@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
 cd frontend
 npm install --no-audit --no-fund
 npm run build

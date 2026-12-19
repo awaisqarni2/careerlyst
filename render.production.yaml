@@ -29,7 +29,7 @@ services:
     runtime: python
     plan: starter
     schedule: "0 2 * * *"
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r backend/requirements.txt
     startCommand: cd backend && python manage.py refresh_jobs && python manage.py recheck_jobs --limit 20
     envVars:
       - key: DATABASE_URL
