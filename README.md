@@ -1,4 +1,4 @@
-# Carrerlyst 2.3 | AI Career Platform
+# careerlyst 2.3 | AI Career Platform
 
 Version 2.2: mobile outside-tap dismissal, automatic refresh after profile changes, broader live feed coverage, improved role matching and clearly labelled related matches. No fabricated vacancies. The free Render demo uses temporary SQLite; PostgreSQL is recommended for permanent accounts.
 A profile-first AI career platform. React + Tailwind CSS, Django with session authentication, PostgreSQL for production (SQLite for local development). This React/Django codebase is independent of the earlier Sites preview. It includes improved job metadata, readable job details and original application links.

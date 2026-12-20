@@ -31,7 +31,7 @@ function Auth({onDone, onBrowse}) {
           <div className="brand-icon">
             <Layers3 size={16} strokeWidth={1.5} />
           </div>
-          Carrerlyst<span>.</span>
+          careerlyst<span>.</span>
         </div>
 
         <div className="auth-copy">
@@ -76,7 +76,7 @@ function Auth({onDone, onBrowse}) {
         <ThemeToggleButton className="auth-theme-toggle" />
         <div>
           <span className="eyebrow">{reg ? 'New account' : 'Account'}</span>
-          <h2>{reg ? 'Create your account' : 'Sign in to Carrerlyst'}</h2>
+          <h2>{reg ? 'Create your account' : 'Sign in to careerlyst'}</h2>
           <p>
             {reg
               ? 'Save your profile, track favorites, and tailor resumes'
@@ -126,7 +126,7 @@ function Auth({onDone, onBrowse}) {
           </Button>
 
           <p className="text-center">
-            {reg ? 'Already registered?' : 'New to Carrerlyst?'}{' '}
+            {reg ? 'Already registered?' : 'New to careerlyst?'}{' '}
             <button
               type="button"
               className="link"

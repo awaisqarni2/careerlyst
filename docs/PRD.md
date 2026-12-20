@@ -1,6 +1,6 @@
-# Product Requirements Document (PRD) — Carrerlyst
+# Product Requirements Document (PRD) — careerlyst
 
-**Project Name:** Carrerlyst (v2.3)  
+**Project Name:** careerlyst (v2.3)
 **Category:** AI Career & Job-Matching Platform  
 **Presenters:** Awais Qarni & Mam Iqra  
 
@@ -22,7 +22,7 @@ Job seekers — especially students and early-career professionals in Pakistan a
 2. **Opaque job matching:** Traditional boards flood users with irrelevant roles without explaining *why* a job fits their profile.
 3. **Generic or hallucinated resumes:** Manually tailoring resumes for every role is slow, while generic AI tools often fabricate experience or break ATS formatting.
 
-**Solution:** **Carrerlyst** is a profile-first AI career platform that aggregates live, verified job and internship feeds, ranks them using explainable matching, and auto-tailors fact-grounded, ATS-ready A4 PDF resumes in minutes.
+**Solution:** **careerlyst** is a profile-first AI career platform that aggregates live, verified job and internship feeds, ranks them using explainable matching, and auto-tailors fact-grounded, ATS-ready A4 PDF resumes in minutes.
 
 ---
 

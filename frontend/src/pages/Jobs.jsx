@@ -988,7 +988,7 @@ function Jobs({
                     : 'Personalize your match scores'}
                 </strong>
                 <span>
-                  Add your target role and skills so Carrerlyst ranks relevant
+                  Add your target role and skills so careerlyst ranks relevant
                   vacancies first
                 </span>
               </div>

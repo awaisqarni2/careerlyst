@@ -80,7 +80,7 @@ def _pdf_safe(text):
 def safe_filename(title, suffix="Resume"):
     base = re.sub(r"[^A-Za-z0-9]+", "-", str(title or "").strip()).strip("-")
     if not base:
-        base = f"Carrerlyst-{suffix}"
+        base = f"careerlyst-{suffix}"
     return base[:64]
 
 

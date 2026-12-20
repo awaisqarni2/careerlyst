@@ -482,7 +482,7 @@ def user_location(request):
                 resp=http_requests.get(
                     "https://nominatim.openstreetmap.org/reverse",
                     params={"format":"jsonv2","lat":lat,"lon":lon,"zoom":10,"addressdetails":1},
-                    headers={"User-Agent":"Carrerlyst/1.0 (job-search-location)","Accept-Language":"en"},
+                    headers={"User-Agent":"careerlyst/1.0 (job-search-location)","Accept-Language":"en"},
                     timeout=4,
                 )
                 if resp.ok:

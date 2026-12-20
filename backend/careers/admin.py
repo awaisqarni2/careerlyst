@@ -58,6 +58,6 @@ class SiteSettingsAdmin(admin.ModelAdmin):
     readonly_fields=("updated_at",)
     def has_add_permission(self,request): return not SiteSettings.objects.exists()
     def has_delete_permission(self,request,obj=None): return False
-admin.site.site_header="Carrerlyst · Control Center"
-admin.site.site_title="Carrerlyst Admin"
+admin.site.site_header="careerlyst · Control Center"
+admin.site.site_title="careerlyst Admin"
 admin.site.index_title="Manage models, API connections and job sources"

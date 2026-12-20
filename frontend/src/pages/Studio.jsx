@@ -671,7 +671,7 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
       const match = disposition.match(/filename="([^"]+)"/);
       const filename =
         match?.[1] ||
-        `Carrerlyst-Resume.${format === 'pdf' ? 'pdf' : 'png'}`;
+        `careerlyst-Resume.${format === 'pdf' ? 'pdf' : 'png'}`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -810,7 +810,7 @@ function Studio({profile, setProfile, target, onClearTarget, notify, change}) {
                 rows={4}
                 value={customJob.description}
                 onChange={e => setCustomJob(j => ({...j, description: e.target.value}))}
-                placeholder="Paste the job posting requirements here. Carrerlyst will auto-customize your summary, skills (relevant only), and experience bullets for this exact role…"
+                placeholder="Paste the job posting requirements here. careerlyst will auto-customize your summary, skills (relevant only), and experience bullets for this exact role…"
               />
             </label>
           </div>

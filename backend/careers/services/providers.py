@@ -8,7 +8,7 @@ from .lifecycle import is_job_closed
 RETRYABLE_HTTP={429,500,502,503,504}
 def http(url,params=None,data=None,key=None,timeout=14,headers_extra=None,retries=2):
     if params: url+="?"+urlencode(params)
-    headers={"Accept":"application/json","Accept-Encoding":"gzip","User-Agent":"Carrerlyst/2.0 (job search application)"}
+    headers={"Accept":"application/json","Accept-Encoding":"gzip","User-Agent":"careerlyst/2.0 (job search application)"}
     if data is not None: headers["Content-Type"]="application/json"
     if key: headers["Authorization"]="Bearer "+key.strip()
     if headers_extra: headers.update(headers_extra)

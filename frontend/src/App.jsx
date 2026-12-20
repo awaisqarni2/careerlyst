@@ -172,7 +172,7 @@ function App() {
         <div className="brand-icon">
           <Layers3 size={18} strokeWidth={1.5} />
         </div>
-        <h2>Carrerlyst</h2>
+        <h2>careerlyst</h2>
         <RefreshCw className="spin" size={20} />
       </div>
     );
@@ -190,7 +190,7 @@ function App() {
             <div className="brand-icon">
               <Layers3 size={16} strokeWidth={1.5} />
             </div>
-            Carrerlyst<span>.</span>
+            careerlyst<span>.</span>
           </div>
           <button
             type="button"
@@ -216,7 +216,7 @@ function App() {
             <button className="btn w-full" onClick={() => U(false)}>
               Sign in / Create account
             </button>
-            <p className="sidebar-copy">© 2026 Carrerlyst</p>
+            <p className="sidebar-copy">© 2026 careerlyst</p>
           </div>
         </aside>
         <main className="main">
@@ -259,7 +259,7 @@ function App() {
           <div className="brand-icon">
             <Layers3 size={16} strokeWidth={1.5} />
           </div>
-          Carrerlyst<span>.</span>
+          careerlyst<span>.</span>
           <button
             type="button"
             className="sidebar-close"
@@ -352,7 +352,7 @@ function App() {
             <span>Sign out</span>
           </button>
 
-          <p className="sidebar-copy">© 2026 Carrerlyst</p>
+          <p className="sidebar-copy">© 2026 careerlyst</p>
         </div>
       </aside>
 
@@ -372,7 +372,7 @@ function App() {
             <div className="brand-icon">
               <Layers3 size={16} strokeWidth={1.5} />
             </div>
-            Carrerlyst<span>.</span>
+            careerlyst<span>.</span>
           </div>
           <div className="mobile-actions">
             <ThemeToggleButton />
