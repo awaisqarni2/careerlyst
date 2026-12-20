@@ -93,13 +93,29 @@ Carrerlyst_v2/
 
 ## Run locally
 
-Use Python 3.12 and Node 22+. The web UI and backend run together in production.
+Prerequisites: Python 3.12, Node.js 22+, and npm. SQLite is used by default, so PostgreSQL is optional for local development. From the repository root, create and activate a virtual environment, install the backend packages, and create your local environment file:
+
+**Windows PowerShell**
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+python3.12 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
-cp .env.example .env       # Windows: copy .env.example .env
+cp .env.example .env
+```
+
+Initialize the database and create a local Django admin account:
+
+```bash
 cd backend
 python manage.py migrate
 python manage.py seed_integrations
@@ -107,7 +123,7 @@ python manage.py createsuperuser
 python manage.py runserver 127.0.0.1:8000
 ```
 
-In another terminal:
+In a second terminal, from the repository root, start the frontend:
 
 ```bash
 cd frontend
@@ -115,7 +131,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173/static/). Access Django Admin at http://127.0.0.1:8000/admin/. Use SQLite locally, or populate DATABASE_URL with your PostgreSQL URL. The frontend uses Vite proxy and Django session/CSRF; use the same browser hostname consistently.
+Open the Vite URL (usually http://localhost:5173/) and use http://127.0.0.1:8000/admin/ for Django Admin. Keep the hostname consistent in the browser because Django sessions and CSRF protection are hostname-sensitive. To use PostgreSQL locally, set `DATABASE_URL` in the untracked `.env` file; do not commit database credentials.
 
 To serve a production-like local build:
 
@@ -124,7 +140,6 @@ cd frontend && npm install && npm run build
 cd ../backend && python manage.py collectstatic --noinput
 python manage.py runserver
 ```
-
 ## Admin panel: API keys and models
 
 Sign in to **/admin/** with the superuser you created. The Integrations list includes seeded entries; click an entry or Add integration.
@@ -154,18 +169,42 @@ Sign in to **/admin/** with the superuser you created. The Integrations list inc
 
 References: https://jobicy.com/jobs-rss-feed ; https://www.arbeitnow.com/blog/job-board-api ; https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation ; https://developer.adzuna.com/overview ; https://developer.adzuna.com/docs/terms_of_service ; https://developers.greenhouse.io/job-board.html ; https://github.com/lever/postings-api ; https://docs.tavily.com/documentation/api-reference/endpoint/search ; https://console.groq.com/docs/quickstart ; https://ai.google.dev/gemini-api/docs/openai .
 
-## Render deployment
+## Deploy on Render
 
-This repository provides a free Blueprint (`render.yaml`), a free Render Postgres Blueprint (`render.postgres.free.yaml`), and a paid production example (`render.production.yaml`). For a full step-by-step walkthrough using **Render Free Web Service + Neon Free PostgreSQL**, see [docs/Deployment_Guide.pdf](docs/Deployment_Guide.pdf).
+This repository includes three Render configurations:
 
-1. In Render, select **New → Blueprint**, connect this repository, and review the resources before deploying.
-2. The default free Blueprint provisions a Python web service and PostgreSQL. Free service limits, inactivity, database expiration and quotas apply. No paid cron is included; refresh manually after profile completion or using Refresh jobs.
-3. For administration, set `RENDER_ADMIN_EMAIL` and `RENDER_ADMIN_PASSWORD` as private Render environment variables and redeploy. The bootstrap command creates an admin only if the email does not already exist. Remove the password environment variable after successful creation. Never commit credentials.
-4. Access `/admin/` and enable/configure integrations. Keys from the earlier preview are not migrated. Public no-key feeds can operate when enabled; AI and paid API features require valid provider keys.
-5. For daily scheduled refresh and longer-term production hosting, review the paid example Blueprint and its costs. Share the same stable SECRET_KEY and database with the cron service.
+- `render.yaml`: free web service with temporary SQLite storage.
+- `render.postgres.free.yaml`: free web service connected to a Render-managed free PostgreSQL database (the database is time-limited to 30 days).
+- `render.production.yaml`: paid production example with PostgreSQL and a daily cron job.
 
-Official docs: https://render.com/docs/deploy-django · https://render.com/docs/blueprint-spec · https://render.com/docs/cronjobs
+For persistent data during a hackathon, use `render.postgres.free.yaml`. Create the database shortly before the event so its 30-day lifetime covers judging. Both resources use Render's default region in this Blueprint. Render connects the database to the web service using the internal `DATABASE_URL`; there is no need to paste a database URL manually.
 
+### First deployment
+
+1. Push the project to GitHub, including `render.postgres.free.yaml` and the latest application changes.
+2. Sign in to [Render](https://dashboard.render.com/), choose **New + → Blueprint**, and connect the GitHub repository.
+3. Select the `main` branch (or the branch you pushed) and set the Blueprint file path to `render.postgres.free.yaml`. Do not use `render.yaml` if you want Render PostgreSQL.
+4. Review the planned resources. It should include a free Python web service and a free PostgreSQL database. Apply the Blueprint.
+5. Open the web service's **Events** or **Deploys** page and wait for the deployment to finish. `build.sh` installs backend packages, builds the frontend, collects static files, runs migrations, seeds integration records, and attempts admin bootstrap.
+6. Open the service URL shown in Render to use the app. Use `<service-url>/admin/` for Django Admin.
+
+### Create the first admin account
+
+There is no default admin username or password. In the web service's Render **Environment** page, add:
+
+- `RENDER_ADMIN_EMAIL`: the email address to use as the Django admin username.
+- `RENDER_ADMIN_PASSWORD`: a strong password that meets Django's password validation rules.
+
+Save with **Save, rebuild, and deploy**. The deployment's `bootstrap_admin` command creates the superuser if that email does not already exist. Sign in at `<service-url>/admin/`, then remove `RENDER_ADMIN_PASSWORD` from the Render environment after confirming the account works. The command never replaces an existing account; if the email already exists, changing the variable will not reset its password.
+
+### Database and free-plan notes
+
+- The web service receives `DATABASE_URL` from the Blueprint's PostgreSQL reference, and Django uses it automatically. Migrations run during each build.
+- Render's free PostgreSQL database expires after 30 days. Export or migrate important data before expiry. Free web services can spin down while idle and may take time to wake up.
+- If you need to connect from a computer outside Render, use the database's **External Database URL** privately. The service-to-database connection should use the **Internal Database URL** provided by `DATABASE_URL`.
+- Never commit database URLs, admin passwords, `SECRET_KEY`, or provider API keys. Configure secrets in Render's Environment page.
+
+After deployment, open `/admin/` to enable and configure integrations. Keys from any earlier preview are not migrated. Public no-key feeds can operate when enabled; AI and paid API features require valid provider keys. For daily scheduled refresh and longer-term hosting, review the paid example Blueprint and its costs; use the same stable `SECRET_KEY` and database for the web and cron services.
 ### Source bundle
 
 The initial GitHub upload contains `carrerlyst-source.zip` with the full editable frontend, backend, migrations and tests. Unzip it to access the source tree locally. The root build script extracts this bundle and runs the normal application build automatically on Render.
