@@ -387,3 +387,24 @@ class WorkspaceTests(TestCase):
         src_shown=self.c.get("/api/sources/").json()
         self.assertFalse(src_shown["hide_source_data"])
         self.assertGreater(len(src_shown["sources"]),0)
+
+    def test_admin_without_trailing_slash_redirects_to_admin(self):
+        res=self.c.get("/admin",follow=False)
+        self.assertEqual(res.status_code,302)
+        self.assertEqual(res["Location"],"/admin/")
+
+    def test_seed_integrations_and_env_fallback_on_decrypt_error(self):
+        from django.core.management import call_command
+        from .models import Integration
+        from .services.integrations import configs
+        # Existing disabled groq record should be enabled by seed_integrations when GROQ_API_KEY is set
+        Integration.objects.create(provider="groq",label="Groq",model_name="openai/gpt-oss-120b",enabled=False,priority=11)
+        with patch.dict("os.environ",{"GROQ_API_KEY":"gsk_test_key_123"}):
+            call_command("seed_integrations")
+            obj=Integration.objects.get(provider="groq")
+            self.assertTrue(obj.enabled)
+            # Even if encrypted_key cannot be decrypted (e.g. SECRET_KEY rotated), env fallback must work
+            obj.encrypted_key="corrupted-fernet-token"
+            obj.save(update_fields=["encrypted_key"])
+            cfgs={c["provider"]:c for c in configs()}
+            self.assertEqual(cfgs["groq"]["key"],"gsk_test_key_123")

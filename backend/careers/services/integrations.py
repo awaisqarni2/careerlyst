@@ -47,8 +47,9 @@ def configs():
     records=list(Integration.objects.all()); configured={x.provider for x in records}; result=[]
     for x in records:
         if not x.enabled: continue
-        try: key=decrypt(x.encrypted_key) or os.getenv(x.provider.upper()+"_API_KEY","")
+        try: key=decrypt(x.encrypted_key)
         except Exception: key=""
+        if not key: key=os.getenv(x.provider.upper()+"_API_KEY","").strip()
         result.append({"provider":x.provider,"label":x.label,"model":x.model_name,"key":key,"vision":x.vision,"priority":x.priority,"options":_merged_options(x.provider,x.options)})
     for i,(provider,(default_model,vision)) in enumerate(DEFAULTS.items()):
         if provider in configured: continue

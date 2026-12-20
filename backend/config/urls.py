@@ -4,6 +4,7 @@ from django.urls import path,include,re_path
 from django.http import HttpResponse,FileResponse,JsonResponse
 from django.conf import settings
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.generic import RedirectView
 @ensure_csrf_cookie
 def spa(request):
     index=settings.ROOT/"frontend"/"dist"/"index.html"
@@ -18,4 +19,4 @@ def favicon(request):
             return FileResponse(candidate.open("rb"),content_type="image/x-icon")
     return HttpResponse(status=404)
 def health(request): return JsonResponse({"status":"ok"})
-urlpatterns=[path("admin/",admin.site.urls),path("api/",include("careers.urls")),path("healthz/",health),path("favicon.ico",favicon),re_path(r"^(?!api/|admin/|static/|healthz/|favicon\.ico$).*$",spa)]
+urlpatterns=[path("admin",RedirectView.as_view(url="/admin/",permanent=False)),path("admin/",admin.site.urls),path("api/",include("careers.urls")),path("healthz/",health),path("favicon.ico",favicon),re_path(r"^(?!api(?:/|$)|admin(?:/|$)|static(?:/|$)|healthz(?:/|$)|favicon\.ico$).*$",spa)]

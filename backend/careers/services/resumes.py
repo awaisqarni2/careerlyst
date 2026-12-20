@@ -2,7 +2,10 @@
 import base64
 import io
 import json
+import logging
 import re
+
+logger = logging.getLogger(__name__)
 from PIL import Image, ImageOps
 import fitz
 from reportlab.pdfgen import canvas
@@ -618,7 +621,13 @@ def draft(profile, job, current, prompt, ref_text, images, configs):
                 }
                 updated["mode"] = "AI tailored · " + c["label"]
                 return updated
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "AI resume draft failed for provider=%s model=%s: %s",
+                    c["provider"],
+                    model_id,
+                    type(exc).__name__ + ": " + str(exc)[:200],
+                )
                 failures.append(c["label"])
                 continue
     raise ValueError(
